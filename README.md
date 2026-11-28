@@ -5,7 +5,7 @@ Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf
 
 ## Funktionen
 
-- **Auftragnehmer** (eigene Adresse, Bank, Steuernummer): einmal pflegen, gilt für alle Projekte.
+- **Auftragnehmer** (eigene Adresse, Bank, Steuernummer, USt-IdNr.): einmal pflegen, gilt für alle Projekte.
 - **Projekte** = Auftraggeber inkl. Adresse, Anrede und Standardwerten (Stundensatz, USt., Zahlungsziel).
 - **Abrechnungen** innerhalb eines Projekts: Rechnungsnummer (automatisch vorgeschlagen, `JJJJ-NNN`), Datum, Leistungszeitraum, Beträge, Hinweis.
 - **Leistungsumfang** im WYSIWYG-Editor (TipTap) als Freitext, Liste und/oder Tabelle. Kann als Projektvorlage gespeichert und wieder geladen werden.
@@ -48,7 +48,9 @@ Platzhalter werden in doppelten geschweiften Klammern geschrieben, z. B. `{{rech
 | Platzhalter | Inhalt |
 |---|---|
 | `{{an_name}}`, `{{an_strasse}}`, `{{an_plz}}`, `{{an_ort}}` | Auftragnehmer-Adresse |
-| `{{an_telefon}}`, `{{an_email}}`, `{{an_steuernummer}}` | Auftragnehmer-Kontakt / Steuer |
+| `{{an_telefon}}`, `{{an_email}}` | Auftragnehmer-Kontakt |
+| `{{an_steuernummer}}`, `{{an_ustid}}` | Steuernummer, USt-IdNr. |
+| `{{#zeige_steuernummer}}…{{/zeige_steuernummer}}`, `{{#zeige_ustid}}…{{/zeige_ustid}}` | nur sichtbar, wenn der jeweilige Wert eingetragen ist |
 | `{{an_bank}}`, `{{an_iban}}`, `{{an_bic}}` | Bankverbindung |
 | `{{ag_name}}`, `{{ag_zusatz}}`, `{{ag_strasse}}`, `{{ag_plz}}`, `{{ag_ort}}`, `{{ag_land}}` | Auftraggeber-Adresse |
 | `{{anrede}}`, `{{projekt}}` | aus dem Projekt |
@@ -65,6 +67,8 @@ Hinweise:
 - Bedingte Abschnitte sind möglich (docxtemplater-Syntax), z. B. `{{#hinweis}}…{{/hinweis}}`.
   Stehen öffnendes und schließendes Tag in **derselben Tabellenzeile**, wird bei nicht erfüllter Bedingung die ganze Zeile entfernt
   (so sind Projekt und Leistungszeitraum in der Basisvorlage umgesetzt).
+  Für einzelne Zeilen im Fließtext: öffnendes Tag, Inhalt und schließendes Tag jeweils in einen eigenen Absatz –
+  dann verschwinden bei leerem Wert alle drei Absätze (so bei Steuernummer und USt-IdNr.).
 - Platzhalter möglichst in einem Zug tippen (nicht nachträglich teilweise formatieren), damit Word sie nicht intern zerstückelt. docxtemplater kommt zwar mit den meisten Fällen klar, eine einheitliche Formatierung pro Platzhalter ist aber am sichersten.
 - Kopf- und Fußzeile der Vorlage werden auf jeder PDF-Seite wiederholt.
 

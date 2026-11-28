@@ -610,7 +610,10 @@ export const PLACEHOLDERS = [
   ['an_ort', 'Auftragnehmer: Ort'],
   ['an_telefon', 'Auftragnehmer: Telefon'],
   ['an_email', 'Auftragnehmer: E-Mail'],
-  ['an_steuernummer', 'Auftragnehmer: Steuernummer / USt-IdNr.'],
+  ['an_steuernummer', 'Auftragnehmer: Steuernummer'],
+  ['{{#zeige_steuernummer}} … {{/zeige_steuernummer}}', 'Bedingung: nur wenn eine Steuernummer eingetragen ist'],
+  ['an_ustid', 'Auftragnehmer: USt-IdNr.'],
+  ['{{#zeige_ustid}} … {{/zeige_ustid}}', 'Bedingung: nur wenn eine USt-IdNr. eingetragen ist'],
   ['an_bank', 'Auftragnehmer: Bank'],
   ['an_iban', 'Auftragnehmer: IBAN'],
   ['an_bic', 'Auftragnehmer: BIC'],
@@ -666,6 +669,8 @@ function buildData() {
     hinweis: i.hinweis,
   };
   for (const [k, v] of Object.entries(c)) data[`an_${k}`] = v;
+  data.zeige_steuernummer = !!c.steuernummer;
+  data.zeige_ustid = !!c.ustid;
   for (const [k, v] of Object.entries(p.ag || {})) data[`ag_${k}`] = v;
   return data;
 }
