@@ -1,0 +1,28 @@
+{
+  "name": "rechnungstool",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "template": "node scripts/create-template.mjs"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/extension-text-align": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "docx-preview": "^0.4.1",
+    "docxtemplater": "^3.71.1",
+    "html2canvas": "^1.4.1",
+    "html2pdf.js": "^0.14.0",
+    "pdf-lib": "^1.17.1",
+    "pizzip": "^3.3.0"
+  },
+  "devDependencies": {
+    "docx": "^9.16.2",
+    "vite": "^8.4.0"
+  }
+}

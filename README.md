@@ -1,0 +1,72 @@
+# Rechnungstool
+
+Rein clientseitige Web-App, die aus einer Word-Vorlage (`.docx`) eine fertige Rechnungs-PDF erzeugt.
+Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf Netlify wird nur die statische Seite ausgeliefert.
+
+## Funktionen
+
+- **Auftragnehmer** (eigene Adresse, Bank, Steuernummer): einmal pflegen, gilt für alle Projekte.
+- **Projekte** = Auftraggeber inkl. Adresse, Anrede und Standardwerten (Stundensatz, USt., Zahlungsziel).
+- **Abrechnungen** innerhalb eines Projekts: Rechnungsnummer (automatisch vorgeschlagen, `JJJJ-NNN`), Datum, Leistungszeitraum, Beträge, Hinweis.
+- **Leistungsumfang** im WYSIWYG-Editor (TipTap) als Freitext, Liste und/oder Tabelle. Kann als Projektvorlage gespeichert und wieder geladen werden.
+- **Anlagen** (Stundenzettel als PDF oder Bild) werden ans Ende der PDF angehängt. Bilder bekommen eine eigene A4-Seite (bei Querformat quer), PDF-Seiten werden 1:1 übernommen. Anlagen werden **nicht** gespeichert.
+- **Gruppenweises Speichern**: Auftragnehmer, Projekt und Abrechnung haben jeweils einen eigenen Speichern-Button (orangener Punkt = ungespeichert). `Cmd/Strg + S` speichert alles.
+- **Live-Vorschau** der befüllten Word-Vorlage.
+- **Backup** als JSON exportieren/importieren (Dialog „Vorlage & Backup“).
+
+## Entwicklung
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm run build
+```
+
+## Deployment auf Netlify
+
+Repository mit Netlify verbinden – `netlify.toml` ist bereits konfiguriert (Build: `npm run build`, Publish: `dist`).
+Alternativ per Drag & Drop den `dist`-Ordner hochladen. Es werden keine Netlify Functions, Forms oder sonstigen Server-Features genutzt.
+Die Content-Security-Policy in `netlify.toml` verhindert Verbindungen zu fremden Servern.
+
+## Eigene Word-Vorlage
+
+Die Vorlage liegt unter **`public/vorlage.docx`**. Einfach durch eine eigene Datei mit gleichem Namen ersetzen und neu deployen.
+Die mitgelieferte Basisvorlage wird von `npm run template` (`scripts/create-template.mjs`) erzeugt.
+
+Zum Ausprobieren kann eine Vorlage auch im Dialog „Vorlage & Backup“ für die aktuelle Sitzung geladen werden.
+
+### Platzhalter
+
+Platzhalter werden in doppelten geschweiften Klammern geschrieben, z. B. `{{rechnungsnummer}}`.
+
+| Platzhalter | Inhalt |
+|---|---|
+| `{{an_name}}`, `{{an_strasse}}`, `{{an_plz}}`, `{{an_ort}}` | Auftragnehmer-Adresse |
+| `{{an_telefon}}`, `{{an_email}}`, `{{an_steuernummer}}` | Auftragnehmer-Kontakt / Steuer |
+| `{{an_bank}}`, `{{an_iban}}`, `{{an_bic}}` | Bankverbindung |
+| `{{ag_name}}`, `{{ag_zusatz}}`, `{{ag_strasse}}`, `{{ag_plz}}`, `{{ag_ort}}`, `{{ag_land}}` | Auftraggeber-Adresse |
+| `{{anrede}}`, `{{projekt}}` | aus dem Projekt |
+| `{{rechnungsnummer}}`, `{{rechnungsdatum}}`, `{{leistungszeitraum}}` | Rechnungsdaten |
+| `{{stunden}}`, `{{stundensatz}}`, `{{netto}}`, `{{ust_satz}}`, `{{ust_betrag}}`, `{{brutto}}` | Beträge (formatiert, z. B. `1.264,38 €`) |
+| `{{zahlungsziel}}`, `{{faellig_am}}`, `{{hinweis}}` | Zahlung |
+| `{{leistungen}}` | Inhalt des Editors (Text/Tabellen) |
+
+Hinweise:
+
+- **`{{leistungen}}` muss allein in einem eigenen Absatz stehen** – dieser Absatz wird komplett durch den Editor-Inhalt ersetzt.
+- Bedingte Abschnitte sind möglich (docxtemplater-Syntax), z. B. `{{#hinweis}}…{{/hinweis}}`.
+- Platzhalter möglichst in einem Zug tippen (nicht nachträglich teilweise formatieren), damit Word sie nicht intern zerstückelt. docxtemplater kommt zwar mit den meisten Fällen klar, eine einheitliche Formatierung pro Platzhalter ist aber am sichersten.
+- Kopf- und Fußzeile der Vorlage werden auf jeder PDF-Seite wiederholt.
+
+## Technik & Grenzen
+
+- Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · PDF: html2pdf.js (html2canvas + jsPDF) · Anlagen: pdf-lib · Editor: TipTap.
+- Die Rechnungsseiten im PDF sind **gerenderte Bilder** (2-fache Auflösung). Der Text ist daher nicht durchsuchbar/kopierbar. Angehängte PDF-Anlagen bleiben unverändert.
+- docx-preview stellt nicht jede Word-Funktion dar (z. B. Textfelder/Formen mit absoluter Position, komplexe Feldfunktionen). Für die Vorlage am besten Tabellen ohne Rahmen für das Layout verwenden.
+- Daten im `localStorage` sind an Browser + Domain gebunden. Beim Wechsel des Browsers/der Netlify-Domain per Backup übertragen.

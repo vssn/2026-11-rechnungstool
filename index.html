@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Rechnungstool</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Rechnungstool</div>
+    <div class="topbar-actions">
+      <span class="privacy-note" title="Alle Daten bleiben in diesem Browser (localStorage). Es wird nichts an einen Server gesendet.">🔒 Daten nur lokal im Browser</span>
+      <button type="button" class="btn ghost" id="btn-settings">Vorlage &amp; Backup</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- ============ Seitenleiste: Projekte & Abrechnungen ============ -->
+    <aside class="sidebar">
+      <section class="side-block">
+        <div class="side-head">
+          <h2>Projekte</h2>
+          <button type="button" class="btn small" id="btn-new-project" title="Neues Projekt / neuer Auftraggeber">+ Neu</button>
+        </div>
+        <ul class="list" id="project-list"></ul>
+      </section>
+      <section class="side-block" id="invoice-block">
+        <div class="side-head">
+          <h2>Abrechnungen</h2>
+          <button type="button" class="btn small" id="btn-new-invoice" title="Neue Abrechnung in diesem Projekt">+ Neu</button>
+        </div>
+        <ul class="list" id="invoice-list"></ul>
+      </section>
+    </aside>
+
+    <!-- ============ Formulare ============ -->
+    <main class="forms">
+      <div id="empty-state" class="empty-state" hidden>
+        <h2>Willkommen</h2>
+        <p>Lege links ein <strong>Projekt</strong> (Auftraggeber) an und erstelle darin eine <strong>Abrechnung</strong>.</p>
+        <p>Deine Daten werden ausschließlich im <code>localStorage</code> dieses Browsers gespeichert.</p>
+      </div>
+
+      <!-- Auftragnehmer -->
+      <details class="card" id="card-contractor">
+        <summary>
+          <span class="card-title">Auftragnehmer <small>(eigene Daten, gilt für alle Projekte)</small></span>
+          <span class="dirty-dot" data-dirty="contractor" title="Ungespeicherte Änderungen"></span>
+        </summary>
+        <form id="form-contractor" class="grid" autocomplete="off">
+          <label class="span-2">Name / Firma<input name="name" /></label>
+          <label class="span-2">Straße &amp; Nr.<input name="strasse" /></label>
+          <label>PLZ<input name="plz" /></label>
+          <label>Ort<input name="ort" /></label>
+          <label>Telefon<input name="telefon" /></label>
+          <label>E-Mail<input name="email" type="email" /></label>
+          <label class="span-2">Steuernummer / USt-IdNr.<input name="steuernummer" /></label>
+          <label class="span-2">Bank<input name="bank" /></label>
+          <label>IBAN<input name="iban" /></label>
+          <label>BIC<input name="bic" /></label>
+          <div class="form-actions span-2">
+            <button type="button" class="btn primary" data-save="contractor">Auftragnehmer speichern</button>
+          </div>
+        </form>
+      </details>
+
+      <!-- Projekt / Auftraggeber -->
+      <details class="card" id="card-project" open>
+        <summary>
+          <span class="card-title">Projekt &amp; Auftraggeber</span>
+          <span class="dirty-dot" data-dirty="project" title="Ungespeicherte Änderungen"></span>
+        </summary>
+        <form id="form-project" class="grid" autocomplete="off">
+          <label class="span-2">Projektname<input name="name" placeholder="z. B. Website-Relaunch Muster GmbH" /></label>
+          <label class="span-2">Auftraggeber (Name / Firma)<input name="ag.name" /></label>
+          <label class="span-2">Adresszusatz<input name="ag.zusatz" placeholder="z. B. z. Hd. Frau Muster" /></label>
+          <label class="span-2">Straße &amp; Nr.<input name="ag.strasse" /></label>
+          <label>PLZ<input name="ag.plz" /></label>
+          <label>Ort<input name="ag.ort" /></label>
+          <label>Land<input name="ag.land" placeholder="leer lassen für Inland" /></label>
+          <label>Anrede<input name="anrede" placeholder="Sehr geehrte Damen und Herren," /></label>
+          <fieldset class="span-2 sub">
+            <legend>Standardwerte für neue Abrechnungen</legend>
+            <div class="grid inner">
+              <label>Stundensatz (€)<input name="stundensatz" type="number" step="0.01" min="0" /></label>
+              <label>USt.-Satz (%)<input name="ustSatz" type="number" step="0.1" min="0" /></label>
+              <label>Zahlungsziel (Tage)<input name="zahlungsziel" type="number" step="1" min="0" /></label>
+            </div>
+          </fieldset>
+          <div class="form-actions span-2">
+            <button type="button" class="btn danger ghost" id="btn-delete-project">Projekt löschen</button>
+            <button type="button" class="btn primary" data-save="project">Projekt speichern</button>
+          </div>
+        </form>
+      </details>
+
+      <!-- Abrechnung -->
+      <details class="card" id="card-invoice" open>
+        <summary>
+          <span class="card-title">Abrechnung</span>
+          <span class="dirty-dot" data-dirty="invoice" title="Ungespeicherte Änderungen"></span>
+        </summary>
+        <form id="form-invoice" class="grid" autocomplete="off">
+          <label>Rechnungsnummer<input name="nummer" /></label>
+          <label>Rechnungsdatum<input name="datum" type="date" /></label>
+          <label>Leistungszeitraum von<input name="von" type="date" /></label>
+          <label>Leistungszeitraum bis<input name="bis" type="date" /></label>
+
+          <div class="span-2 editor-wrap">
+            <div class="editor-head">
+              <span class="label">Leistungsumfang <small>(Freitext und/oder Tabelle)</small></span>
+              <span class="editor-tpl">
+                <button type="button" class="btn small ghost" id="btn-scope-load" title="Leistungsumfang aus der Projektvorlage übernehmen">Projektvorlage laden</button>
+                <button type="button" class="btn small ghost" id="btn-scope-store" title="Aktuellen Leistungsumfang als Vorlage im Projekt speichern">Als Projektvorlage speichern</button>
+              </span>
+            </div>
+            <div class="toolbar" id="editor-toolbar"></div>
+            <div class="editor" id="editor"></div>
+          </div>
+
+          <fieldset class="span-2 sub">
+            <legend>Beträge</legend>
+            <div class="grid inner">
+              <label>Stunden<input name="stunden" type="number" step="0.25" min="0" /></label>
+              <label>Stundensatz (€)<input name="stundensatz" type="number" step="0.01" min="0" /></label>
+              <label>Nettobetrag (€)<input name="netto" type="number" step="0.01" min="0" /></label>
+              <label>USt.-Satz (%)<input name="ustSatz" type="number" step="0.1" min="0" /></label>
+              <label>Zahlungsziel (Tage)<input name="zahlungsziel" type="number" step="1" min="0" /></label>
+              <div class="totals" id="totals"></div>
+            </div>
+            <p class="hint">Sind Stunden und Stundensatz ausgefüllt, wird der Nettobetrag automatisch berechnet (kann überschrieben werden).</p>
+          </fieldset>
+
+          <label class="span-2">Hinweis auf der Rechnung<textarea name="hinweis" rows="2" placeholder="z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."></textarea></label>
+
+          <div class="span-2 attachments">
+            <div class="label">Anlagen <small>(z. B. Stundenzettel als PDF oder Bild – werden ans Ende der Rechnung angehängt, aber <strong>nicht</strong> gespeichert)</small></div>
+            <label class="dropzone" id="dropzone">
+              <input type="file" id="file-attachments" accept="application/pdf,image/*" multiple hidden />
+              <span>Datei hierher ziehen oder <u>auswählen</u></span>
+            </label>
+            <ul class="attachment-list" id="attachment-list"></ul>
+          </div>
+
+          <div class="form-actions span-2">
+            <button type="button" class="btn danger ghost" id="btn-delete-invoice">Abrechnung löschen</button>
+            <button type="button" class="btn ghost" id="btn-duplicate-invoice">Duplizieren</button>
+            <button type="button" class="btn primary" data-save="invoice">Abrechnung speichern</button>
+          </div>
+        </form>
+      </details>
+    </main>
+
+    <!-- ============ Vorschau ============ -->
+    <section class="preview-pane">
+      <div class="preview-head">
+        <h2>Vorschau</h2>
+        <div class="preview-actions">
+          <span class="status" id="preview-status"></span>
+          <button type="button" class="btn primary" id="btn-pdf">PDF herunterladen</button>
+        </div>
+      </div>
+      <div class="preview-scroll">
+        <div class="preview" id="preview"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ Dialog: Vorlage & Backup ============ -->
+  <dialog id="dlg-settings">
+    <form method="dialog" class="dlg">
+      <h2>Vorlage &amp; Backup</h2>
+
+      <h3>Word-Vorlage</h3>
+      <p>Standard ist <code>/vorlage.docx</code> aus dem Projekt. Zum Testen einer neuen Vorlage kann hier eine Datei für diese Sitzung geladen werden (wird nicht gespeichert).</p>
+      <div class="row">
+        <label class="btn ghost">Vorlage (.docx) laden<input type="file" id="file-template" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden /></label>
+        <button type="button" class="btn ghost" id="btn-template-reset">Standardvorlage verwenden</button>
+        <a class="btn ghost" href="/vorlage.docx" download>Standardvorlage herunterladen</a>
+      </div>
+      <p class="status" id="template-status"></p>
+
+      <details>
+        <summary>Verfügbare Platzhalter</summary>
+        <div id="placeholder-list" class="placeholder-list"></div>
+      </details>
+
+      <h3>Backup</h3>
+      <p>Alle Daten liegen nur in diesem Browser. Exportiere regelmäßig ein Backup.</p>
+      <div class="row">
+        <button type="button" class="btn ghost" id="btn-export">Backup exportieren (.json)</button>
+        <label class="btn ghost">Backup importieren<input type="file" id="file-import" accept="application/json,.json" hidden /></label>
+        <button type="button" class="btn danger ghost" id="btn-wipe">Alle Daten löschen</button>
+      </div>
+
+      <div class="dlg-actions"><button class="btn primary" value="close">Schließen</button></div>
+    </form>
+  </dialog>
+
+  <div class="busy" id="busy" hidden><div class="busy-box"><div class="spinner"></div><span id="busy-text">PDF wird erstellt …</span></div></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

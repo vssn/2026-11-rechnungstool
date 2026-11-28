@@ -1,0 +1,714 @@
+import './style.css';
+import * as store from './store.js';
+import { createEditor } from './editor.js';
+import { getDefaultTemplate, renderInto, buildPdf } from './render.js';
+
+// ---------------------------------------------------------------------------
+// Hilfsfunktionen
+// ---------------------------------------------------------------------------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+const pct = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
+const num = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const toNum = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? 0 : Number(v));
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const fmtDate = (iso) => {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+};
+const addDays = (iso, days) => {
+  if (!iso) return '';
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + (Number(days) || 0));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const setPath = (obj, path, val) => {
+  const keys = path.split('.');
+  let o = obj;
+  keys.slice(0, -1).forEach((k) => { o = o[k] ??= {}; });
+  o[keys.at(-1)] = val;
+};
+
+function fillForm(form, data) {
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    const v = getPath(data, el.name);
+    el.value = v ?? '';
+  }
+}
+function readForm(form) {
+  const out = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    let v = el.value;
+    if (el.type === 'number') v = v === '' ? '' : Number(v);
+    else v = v.trim();
+    setPath(out, el.name, v);
+  }
+  return out;
+}
+
+let toastTimer;
+function toast(msg, type = 'ok') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast ${type}`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, type === 'error' ? 6000 : 2500);
+}
+
+const debounce = (fn, ms) => {
+  let h;
+  return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); };
+};
+
+// ---------------------------------------------------------------------------
+// Zustand
+// ---------------------------------------------------------------------------
+const state = {
+  contractor: store.load('contractor', {}),
+  projects: store.load('projects', []),
+  invoices: store.load('invoices', []),
+  projectId: null,
+  invoiceId: null,
+  dirty: { contractor: false, project: false, invoice: false },
+  attachments: new Map(), // invoiceId -> [{ id, file, label, url }] (nur Sitzung)
+  templateOverride: null, // { name, buf } (nur Sitzung)
+};
+const ui = store.load('ui', {});
+state.projectId = state.projects.some((p) => p.id === ui.projectId) ? ui.projectId : state.projects[0]?.id ?? null;
+state.invoiceId = state.invoices.some((i) => i.id === ui.invoiceId && i.projectId === state.projectId) ? ui.invoiceId : null;
+
+const forms = {
+  contractor: $('#form-contractor'),
+  project: $('#form-project'),
+  invoice: $('#form-invoice'),
+};
+
+const currentProject = () => state.projects.find((p) => p.id === state.projectId) || null;
+const currentInvoice = () => state.invoices.find((i) => i.id === state.invoiceId) || null;
+const projectInvoices = (pid) => state.invoices
+  .filter((i) => i.projectId === pid)
+  .sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || (b.nummer || '').localeCompare(a.nummer || ''));
+
+function persistUi() {
+  store.save('ui', { projectId: state.projectId, invoiceId: state.invoiceId });
+}
+
+function setDirty(group, val) {
+  state.dirty[group] = val;
+  $$(`[data-dirty="${group}"]`).forEach((el) => el.classList.toggle('on', val));
+  $(`[data-save="${group}"]`)?.classList.toggle('pulse', val);
+}
+
+function confirmDiscard(groups) {
+  const open = groups.filter((g) => state.dirty[g]);
+  if (!open.length) return true;
+  const names = { contractor: 'Auftragnehmer', project: 'Projekt', invoice: 'Abrechnung' };
+  return confirm(`Ungespeicherte Änderungen (${open.map((g) => names[g]).join(', ')}) verwerfen?`);
+}
+
+// ---------------------------------------------------------------------------
+// Editor
+// ---------------------------------------------------------------------------
+const editor = createEditor({
+  element: $('#editor'),
+  toolbar: $('#editor-toolbar'),
+  onChange: () => { setDirty('invoice', true); schedulePreview(); },
+});
+
+// ---------------------------------------------------------------------------
+// Rechnungsnummer-Vorschlag
+// ---------------------------------------------------------------------------
+function suggestInvoiceNumber(dateIso = todayIso()) {
+  const year = dateIso.slice(0, 4);
+  let max = 0;
+  for (const inv of state.invoices) {
+    const m = new RegExp(`^${year}-(\\d+)$`).exec(inv.nummer || '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `${year}-${String(max + 1).padStart(3, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Seitenleiste
+// ---------------------------------------------------------------------------
+function renderSidebar() {
+  const pl = $('#project-list');
+  pl.replaceChildren();
+  for (const p of [...state.projects].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de'))) {
+    const li = document.createElement('li');
+    li.className = p.id === state.projectId ? 'active' : '';
+    const count = state.invoices.filter((i) => i.projectId === p.id).length;
+    li.innerHTML = `<span class="t"></span><span class="s"></span>`;
+    li.querySelector('.t').textContent = p.name || '(ohne Namen)';
+    li.querySelector('.s').textContent = `${p.ag?.name || '–'} · ${count} Abr.`;
+    li.addEventListener('click', () => selectProject(p.id));
+    pl.append(li);
+  }
+  if (!state.projects.length) pl.innerHTML = '<li class="muted">Noch keine Projekte</li>';
+
+  const il = $('#invoice-list');
+  il.replaceChildren();
+  $('#invoice-block').hidden = !state.projectId;
+  for (const inv of projectInvoices(state.projectId)) {
+    const li = document.createElement('li');
+    li.className = inv.id === state.invoiceId ? 'active' : '';
+    li.innerHTML = `<span class="t"></span><span class="s"></span>`;
+    li.querySelector('.t').textContent = inv.nummer || '(ohne Nummer)';
+    const brutto = round2(toNum(inv.netto) * (1 + toNum(inv.ustSatz) / 100));
+    li.querySelector('.s').textContent = `${fmtDate(inv.datum) || '–'} · ${eur.format(brutto)}`;
+    li.addEventListener('click', () => selectInvoice(inv.id));
+    il.append(li);
+  }
+  if (state.projectId && !projectInvoices(state.projectId).length) il.innerHTML = '<li class="muted">Noch keine Abrechnungen</li>';
+}
+
+// ---------------------------------------------------------------------------
+// Auswahl & Formulare befüllen
+// ---------------------------------------------------------------------------
+function loadForms() {
+  fillForm(forms.contractor, state.contractor);
+  setDirty('contractor', false);
+
+  const p = currentProject();
+  $('#card-project').hidden = !p;
+  if (p) fillForm(forms.project, p);
+  setDirty('project', false);
+
+  const inv = currentInvoice();
+  $('#card-invoice').hidden = !inv;
+  if (inv) {
+    fillForm(forms.invoice, inv);
+    editor.setHTML(inv.scopeHtml || '');
+  }
+  setDirty('invoice', false);
+
+  $('#empty-state').hidden = !!p;
+  // Auftragnehmer beim allerersten Start aufklappen
+  if (!state.contractor.name) $('#card-contractor').open = true;
+
+  renderAttachments();
+  updateTotals();
+  renderSidebar();
+  schedulePreview(0);
+}
+
+function selectProject(id) {
+  if (id === state.projectId) return;
+  if (!confirmDiscard(['project', 'invoice'])) return;
+  state.projectId = id;
+  state.invoiceId = projectInvoices(id)[0]?.id ?? null;
+  persistUi();
+  loadForms();
+}
+
+function selectInvoice(id) {
+  if (id === state.invoiceId) return;
+  if (!confirmDiscard(['invoice'])) return;
+  state.invoiceId = id;
+  persistUi();
+  loadForms();
+}
+
+// ---------------------------------------------------------------------------
+// Speichern (gruppenweise)
+// ---------------------------------------------------------------------------
+function saveGroup(group, { quiet = false } = {}) {
+  let ok = true;
+  if (group === 'contractor') {
+    state.contractor = readForm(forms.contractor);
+    ok = store.save('contractor', state.contractor);
+  } else if (group === 'project') {
+    const p = currentProject();
+    if (!p) return;
+    Object.assign(p, readForm(forms.project), { updatedAt: new Date().toISOString() });
+    ok = store.save('projects', state.projects);
+  } else if (group === 'invoice') {
+    const inv = currentInvoice();
+    if (!inv) return;
+    Object.assign(inv, readForm(forms.invoice), { scopeHtml: editor.getHTML(), updatedAt: new Date().toISOString() });
+    ok = store.save('invoices', state.invoices);
+  }
+  if (!ok) {
+    toast('Speichern fehlgeschlagen – localStorage voll oder blockiert.', 'error');
+    return;
+  }
+  setDirty(group, false);
+  renderSidebar();
+  if (!quiet) toast('Gespeichert');
+}
+
+$$('[data-save]').forEach((btn) => btn.addEventListener('click', () => saveGroup(btn.dataset.save)));
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    const groups = Object.keys(state.dirty).filter((g) => state.dirty[g]);
+    groups.forEach((g) => saveGroup(g, { quiet: true }));
+    toast(groups.length ? 'Alle Änderungen gespeichert' : 'Keine ungespeicherten Änderungen');
+  }
+});
+
+window.addEventListener('beforeunload', (e) => {
+  if (Object.values(state.dirty).some(Boolean)) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+// Eingaben beobachten
+for (const [group, form] of Object.entries(forms)) {
+  form.addEventListener('input', (e) => {
+    setDirty(group, true);
+    if (group === 'invoice' && ['stunden', 'stundensatz'].includes(e.target.name)) autoNetto();
+    if (group === 'invoice') updateTotals();
+    schedulePreview();
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+}
+
+// ---------------------------------------------------------------------------
+// Projekte & Abrechnungen anlegen / löschen
+// ---------------------------------------------------------------------------
+$('#btn-new-project').addEventListener('click', () => {
+  if (!confirmDiscard(['project', 'invoice'])) return;
+  const p = {
+    id: store.uid(),
+    name: 'Neues Projekt',
+    ag: { name: '', zusatz: '', strasse: '', plz: '', ort: '', land: '' },
+    anrede: 'Sehr geehrte Damen und Herren,',
+    stundensatz: '',
+    ustSatz: 19,
+    zahlungsziel: 14,
+    scopeTemplate: '',
+    createdAt: new Date().toISOString(),
+  };
+  state.projects.push(p);
+  store.save('projects', state.projects);
+  state.projectId = p.id;
+  state.invoiceId = null;
+  persistUi();
+  loadForms();
+  $('#card-project').open = true;
+  forms.project.elements.name.select();
+});
+
+$('#btn-delete-project').addEventListener('click', () => {
+  const p = currentProject();
+  if (!p) return;
+  const n = state.invoices.filter((i) => i.projectId === p.id).length;
+  if (!confirm(`Projekt „${p.name}“ inkl. ${n} Abrechnung(en) endgültig aus diesem Browser löschen?`)) return;
+  state.projects = state.projects.filter((x) => x.id !== p.id);
+  state.invoices = state.invoices.filter((i) => i.projectId !== p.id);
+  store.save('projects', state.projects);
+  store.save('invoices', state.invoices);
+  state.projectId = state.projects[0]?.id ?? null;
+  state.invoiceId = state.projectId ? projectInvoices(state.projectId)[0]?.id ?? null : null;
+  setDirty('project', false);
+  setDirty('invoice', false);
+  persistUi();
+  loadForms();
+});
+
+function newInvoice(base = null) {
+  const p = currentProject();
+  if (!p) return;
+  if (!confirmDiscard(['invoice'])) return;
+  const datum = todayIso();
+  const inv = base
+    ? { ...structuredClone(base), id: store.uid(), nummer: suggestInvoiceNumber(datum), datum, createdAt: new Date().toISOString() }
+    : {
+      id: store.uid(),
+      projectId: p.id,
+      nummer: suggestInvoiceNumber(datum),
+      datum,
+      von: '',
+      bis: '',
+      stunden: '',
+      stundensatz: p.stundensatz ?? '',
+      netto: '',
+      ustSatz: p.ustSatz ?? 19,
+      zahlungsziel: p.zahlungsziel ?? 14,
+      hinweis: toNum(p.ustSatz) === 0 ? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.' : '',
+      scopeHtml: p.scopeTemplate || '',
+      createdAt: new Date().toISOString(),
+    };
+  state.invoices.push(inv);
+  store.save('invoices', state.invoices);
+  state.invoiceId = inv.id;
+  persistUi();
+  loadForms();
+  $('#card-invoice').open = true;
+}
+
+$('#btn-new-invoice').addEventListener('click', () => newInvoice());
+$('#btn-duplicate-invoice').addEventListener('click', () => {
+  const inv = currentInvoice();
+  if (!inv) return;
+  if (state.dirty.invoice) saveGroup('invoice', { quiet: true });
+  newInvoice(inv);
+  toast('Abrechnung dupliziert');
+});
+
+$('#btn-delete-invoice').addEventListener('click', () => {
+  const inv = currentInvoice();
+  if (!inv) return;
+  if (!confirm(`Abrechnung „${inv.nummer}“ endgültig aus diesem Browser löschen?`)) return;
+  state.invoices = state.invoices.filter((i) => i.id !== inv.id);
+  store.save('invoices', state.invoices);
+  state.attachments.delete(inv.id);
+  state.invoiceId = projectInvoices(state.projectId)[0]?.id ?? null;
+  setDirty('invoice', false);
+  persistUi();
+  loadForms();
+});
+
+// Leistungsumfang als Projektvorlage
+$('#btn-scope-store').addEventListener('click', () => {
+  const p = currentProject();
+  if (!p) return;
+  p.scopeTemplate = editor.getHTML();
+  store.save('projects', state.projects);
+  toast('Leistungsumfang als Projektvorlage gespeichert');
+});
+$('#btn-scope-load').addEventListener('click', () => {
+  const p = currentProject();
+  if (!p?.scopeTemplate) { toast('Für dieses Projekt ist noch keine Vorlage gespeichert.', 'error'); return; }
+  if (editor.getHTML() && !confirm('Aktuellen Leistungsumfang durch die Projektvorlage ersetzen?')) return;
+  editor.setHTML(p.scopeTemplate);
+  setDirty('invoice', true);
+  schedulePreview();
+});
+
+// ---------------------------------------------------------------------------
+// Beträge
+// ---------------------------------------------------------------------------
+function autoNetto() {
+  const f = forms.invoice.elements;
+  const st = toNum(f.stunden.value);
+  const rate = toNum(f.stundensatz.value);
+  if (st > 0 && rate > 0) f.netto.value = round2(st * rate).toFixed(2);
+}
+
+function amounts(inv) {
+  const netto = round2(toNum(inv.netto));
+  const satz = toNum(inv.ustSatz);
+  const ust = round2((netto * satz) / 100);
+  return { netto, satz, ust, brutto: round2(netto + ust) };
+}
+
+function updateTotals() {
+  const a = amounts(readForm(forms.invoice));
+  $('#totals').innerHTML = `
+    <div><span>Netto</span><b>${eur.format(a.netto)}</b></div>
+    <div><span>USt. ${pct.format(a.satz)} %</span><b>${eur.format(a.ust)}</b></div>
+    <div class="sum"><span>Brutto</span><b>${eur.format(a.brutto)}</b></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Anlagen (nur Sitzung, werden nicht gespeichert)
+// ---------------------------------------------------------------------------
+function currentAttachments() {
+  if (!state.invoiceId) return [];
+  if (!state.attachments.has(state.invoiceId)) state.attachments.set(state.invoiceId, []);
+  return state.attachments.get(state.invoiceId);
+}
+
+function addFiles(files) {
+  const list = currentAttachments();
+  for (const file of files) {
+    if (!(file.type === 'application/pdf' || file.type.startsWith('image/'))) {
+      toast(`„${file.name}“ ist weder PDF noch Bild.`, 'error');
+      continue;
+    }
+    list.push({
+      id: store.uid(),
+      file,
+      label: 'Stundenzettel',
+      url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+    });
+  }
+  renderAttachments();
+}
+
+function renderAttachments() {
+  const ul = $('#attachment-list');
+  ul.replaceChildren();
+  for (const att of currentAttachments()) {
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <span class="thumb">${att.url ? '<img alt="" />' : 'PDF'}</span>
+      <span class="meta"><span class="name"></span><input class="label-input" title="Beschriftung auf der Anlagenseite (nur Bilder)" /></span>
+      <button type="button" class="btn small ghost" data-act="up" title="Nach oben">↑</button>
+      <button type="button" class="btn small ghost danger" data-act="del" title="Entfernen">✕</button>`;
+    if (att.url) li.querySelector('img').src = att.url;
+    li.querySelector('.name').textContent = `${att.file.name} (${Math.round(att.file.size / 1024)} KB)`;
+    const inp = li.querySelector('.label-input');
+    inp.value = att.label;
+    inp.hidden = !att.url;
+    inp.addEventListener('input', () => { att.label = inp.value; });
+    li.querySelector('[data-act="del"]').addEventListener('click', () => {
+      const list = currentAttachments();
+      list.splice(list.indexOf(att), 1);
+      if (att.url) URL.revokeObjectURL(att.url);
+      renderAttachments();
+    });
+    li.querySelector('[data-act="up"]').addEventListener('click', () => {
+      const list = currentAttachments();
+      const i = list.indexOf(att);
+      if (i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
+      renderAttachments();
+    });
+    ul.append(li);
+  }
+}
+
+const dz = $('#dropzone');
+$('#file-attachments').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dz.classList.remove('over');
+  addFiles(e.dataTransfer.files);
+});
+
+// ---------------------------------------------------------------------------
+// Daten für die Vorlage
+// ---------------------------------------------------------------------------
+export const PLACEHOLDERS = [
+  ['an_name', 'Auftragnehmer: Name / Firma'],
+  ['an_strasse', 'Auftragnehmer: Straße'],
+  ['an_plz', 'Auftragnehmer: PLZ'],
+  ['an_ort', 'Auftragnehmer: Ort'],
+  ['an_telefon', 'Auftragnehmer: Telefon'],
+  ['an_email', 'Auftragnehmer: E-Mail'],
+  ['an_steuernummer', 'Auftragnehmer: Steuernummer / USt-IdNr.'],
+  ['an_bank', 'Auftragnehmer: Bank'],
+  ['an_iban', 'Auftragnehmer: IBAN'],
+  ['an_bic', 'Auftragnehmer: BIC'],
+  ['ag_name', 'Auftraggeber: Name / Firma'],
+  ['ag_zusatz', 'Auftraggeber: Adresszusatz'],
+  ['ag_strasse', 'Auftraggeber: Straße'],
+  ['ag_plz', 'Auftraggeber: PLZ'],
+  ['ag_ort', 'Auftraggeber: Ort'],
+  ['ag_land', 'Auftraggeber: Land'],
+  ['anrede', 'Anrede (aus dem Projekt)'],
+  ['projekt', 'Projektname'],
+  ['rechnungsnummer', 'Rechnungsnummer'],
+  ['rechnungsdatum', 'Rechnungsdatum (TT.MM.JJJJ)'],
+  ['leistungszeitraum', 'Leistungszeitraum (von – bis)'],
+  ['stunden', 'Stunden'],
+  ['stundensatz', 'Stundensatz (€)'],
+  ['netto', 'Nettobetrag (€)'],
+  ['ust_satz', 'USt.-Satz (z. B. „19 %“)'],
+  ['ust_betrag', 'USt.-Betrag (€)'],
+  ['brutto', 'Rechnungsbetrag brutto (€)'],
+  ['zahlungsziel', 'Zahlungsziel in Tagen'],
+  ['faellig_am', 'Fälligkeitsdatum (TT.MM.JJJJ)'],
+  ['hinweis', 'Hinweistext'],
+  ['leistungen', 'Leistungsumfang aus dem Editor – muss allein in einem eigenen Absatz stehen'],
+];
+
+function buildData() {
+  const c = readForm(forms.contractor);
+  const p = readForm(forms.project);
+  const i = readForm(forms.invoice);
+  const a = amounts(i);
+  const zeitraum = i.von && i.bis && i.von !== i.bis
+    ? `${fmtDate(i.von)} – ${fmtDate(i.bis)}`
+    : fmtDate(i.von || i.bis);
+  const data = {
+    projekt: p.name,
+    anrede: p.anrede,
+    rechnungsnummer: i.nummer,
+    rechnungsdatum: fmtDate(i.datum),
+    leistungszeitraum: zeitraum,
+    stunden: i.stunden === '' ? '' : num.format(i.stunden),
+    stundensatz: i.stundensatz === '' ? '' : eur.format(i.stundensatz),
+    netto: eur.format(a.netto),
+    ust_satz: `${pct.format(a.satz)} %`,
+    ust_betrag: eur.format(a.ust),
+    brutto: eur.format(a.brutto),
+    zahlungsziel: String(i.zahlungsziel ?? ''),
+    faellig_am: fmtDate(addDays(i.datum, i.zahlungsziel)),
+    hinweis: i.hinweis,
+  };
+  for (const [k, v] of Object.entries(c)) data[`an_${k}`] = v;
+  for (const [k, v] of Object.entries(p.ag || {})) data[`ag_${k}`] = v;
+  return data;
+}
+
+async function getTemplate() {
+  return state.templateOverride?.buf ?? getDefaultTemplate();
+}
+
+// ---------------------------------------------------------------------------
+// Vorschau
+// ---------------------------------------------------------------------------
+const previewEl = $('#preview');
+const statusEl = $('#preview-status');
+let previewToken = 0;
+
+async function renderPreview() {
+  const token = ++previewToken;
+  if (!currentInvoice()) {
+    previewEl.innerHTML = '<div class="preview-empty">Wähle oder erstelle eine Abrechnung, um die Vorschau zu sehen.</div>';
+    previewEl.style.zoom = '';
+    statusEl.textContent = '';
+    return;
+  }
+  statusEl.textContent = 'aktualisiere …';
+  try {
+    const buf = await getTemplate();
+    const tmp = document.createElement('div');
+    await renderInto(tmp, { templateBuf: buf, data: buildData(), scopeHtml: editor.getHTML() });
+    if (token !== previewToken) return;
+    previewEl.replaceChildren(...tmp.childNodes);
+    fitPreview();
+    const pages = previewEl.querySelectorAll('section.docx').length;
+    statusEl.textContent = state.templateOverride ? `Vorlage: ${state.templateOverride.name}` : '';
+    if (pages > 1) statusEl.textContent += ` ${pages} Abschnitte`;
+  } catch (e) {
+    if (token !== previewToken) return;
+    console.error(e);
+    previewEl.innerHTML = '<div class="preview-empty error"></div>';
+    previewEl.firstChild.textContent = e.message;
+    statusEl.textContent = 'Fehler';
+  }
+}
+const schedulePreviewDebounced = debounce(renderPreview, 450);
+function schedulePreview(delay) {
+  if (delay === 0) renderPreview();
+  else schedulePreviewDebounced();
+}
+
+function fitPreview() {
+  const sec = previewEl.querySelector('section.docx');
+  if (!sec) return;
+  previewEl.style.zoom = '1';
+  const avail = previewEl.parentElement.clientWidth - 32;
+  const z = Math.min(1, avail / sec.offsetWidth);
+  previewEl.style.zoom = String(z);
+}
+new ResizeObserver(debounce(fitPreview, 100)).observe($('.preview-scroll'));
+
+// ---------------------------------------------------------------------------
+// PDF herunterladen
+// ---------------------------------------------------------------------------
+const safeName = (s) => (s || '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '');
+
+$('#btn-pdf').addEventListener('click', async () => {
+  if (!currentInvoice()) { toast('Bitte zuerst eine Abrechnung auswählen.', 'error'); return; }
+  const busy = $('#busy');
+  busy.hidden = false;
+  try {
+    const data = buildData();
+    const bytes = await buildPdf({
+      templateBuf: await getTemplate(),
+      data,
+      scopeHtml: editor.getHTML(),
+      attachments: currentAttachments(),
+    });
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Rechnung_${safeName(data.rechnungsnummer) || 'ohne-Nummer'}${data.ag_name ? `_${safeName(data.ag_name)}` : ''}.pdf`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    if (Object.values(state.dirty).some(Boolean)) toast('PDF erstellt – Hinweis: Es gibt noch ungespeicherte Änderungen.');
+    else toast('PDF erstellt');
+  } catch (e) {
+    console.error(e);
+    toast(`PDF konnte nicht erstellt werden: ${e.message}`, 'error');
+  } finally {
+    busy.hidden = true;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Dialog: Vorlage & Backup
+// ---------------------------------------------------------------------------
+const dlg = $('#dlg-settings');
+$('#btn-settings').addEventListener('click', () => dlg.showModal());
+
+const phList = $('#placeholder-list');
+phList.innerHTML = '<table><tbody></tbody></table>';
+for (const [k, d] of PLACEHOLDERS) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td><code></code></td><td></td>';
+  tr.querySelector('code').textContent = `{{${k}}}`;
+  tr.lastChild.textContent = d;
+  phList.querySelector('tbody').append(tr);
+}
+
+function updateTemplateStatus() {
+  $('#template-status').textContent = state.templateOverride
+    ? `Aktiv für diese Sitzung: ${state.templateOverride.name}`
+    : 'Aktiv: Standardvorlage (/vorlage.docx)';
+}
+updateTemplateStatus();
+
+$('#file-template').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  state.templateOverride = { name: file.name, buf: await file.arrayBuffer() };
+  updateTemplateStatus();
+  schedulePreview(0);
+});
+$('#btn-template-reset').addEventListener('click', () => {
+  state.templateOverride = null;
+  updateTemplateStatus();
+  schedulePreview(0);
+});
+
+$('#btn-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(store.exportAll(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `rechnungstool-backup-${todayIso()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+$('#file-import').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!confirm('Backup importieren? Alle aktuell gespeicherten Daten in diesem Browser werden ersetzt.')) return;
+    store.importAll(data);
+    location.reload();
+  } catch (err) {
+    toast(`Import fehlgeschlagen: ${err.message}`, 'error');
+  }
+});
+
+$('#btn-wipe').addEventListener('click', () => {
+  if (!confirm('Wirklich ALLE Daten (Auftragnehmer, Projekte, Abrechnungen) aus diesem Browser löschen? Das kann nicht rückgängig gemacht werden.')) return;
+  store.wipe();
+  Object.keys(state.dirty).forEach((g) => setDirty(g, false));
+  location.reload();
+});
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+loadForms();
