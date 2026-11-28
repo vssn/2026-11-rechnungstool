@@ -274,10 +274,29 @@ details > summary { cursor: pointer; }
 .preview-scroll { background: linear-gradient(180deg, #f6eef3, #efeaf6); }
 
 /* Layout ohne Vorschau */
-.layout.no-preview { grid-template-columns: 240px minmax(380px, 1fr); }
+/* Vorschau ein-/ausblenden – animiert über die Spaltenbreite des Grids */
+.layout { transition: grid-template-columns .45s cubic-bezier(.4, 0, .2, 1); }
+.layout.no-preview { grid-template-columns: 240px minmax(380px, 1fr) minmax(0px, 0fr); }
+.forms { transition: padding .45s cubic-bezier(.4, 0, .2, 1); }
 .layout.no-preview .forms { padding-left: max(16px, calc((100% - 900px) / 2)); padding-right: max(16px, calc((100% - 900px) / 2)); }
-@media (max-width: 1100px) { .layout.no-preview { grid-template-columns: 220px 1fr; } }
-@media (max-width: 700px) { .layout.no-preview { grid-template-columns: 1fr; } }
+.preview-pane {
+  overflow: hidden;
+  transition: opacity .3s ease .12s, transform .45s cubic-bezier(.4, 0, .2, 1), visibility 0s linear 0s;
+}
+.preview-pane.collapsed {
+  opacity: 0; transform: translateX(40px); visibility: hidden; border-left-color: transparent;
+  transition: opacity .2s ease, transform .45s cubic-bezier(.4, 0, .2, 1), visibility 0s linear .45s, border-color 0s linear .45s;
+}
+/* Schmale Fenster: Vorschau steht unter den Formularen und klappt in der Höhe ein */
+@media (max-width: 1100px) {
+  .layout, .layout.no-preview { grid-template-columns: 220px 1fr; transition: none; }
+  .preview-pane { max-height: 200vh; transition: max-height .45s ease, opacity .3s ease; }
+  .preview-pane.collapsed { max-height: 0; min-height: 0; transform: none; border-top-color: transparent; }
+}
+@media (max-width: 700px) { .layout, .layout.no-preview { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) {
+  .layout, .forms, .preview-pane, .preview-pane.collapsed { transition: none !important; }
+}
 
 /* Auge-Button */
 .icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

@@ -273,6 +273,11 @@ function revealForms() {
 // Vorschau ein-/ausblenden
 // ---------------------------------------------------------------------------
 const toggleBtn = $('#btn-toggle-preview');
+const isPreviewVisible = () => !$('#preview-pane').classList.contains('collapsed');
+// Nach dem Aufklappen den Zoom an die endgültige Breite anpassen
+$('#preview-pane').addEventListener('transitionend', (e) => {
+  if (e.target === e.currentTarget && isPreviewVisible()) fitPreview();
+});
 function updatePreviewVisibility() {
   const hasInvoice = !!currentInvoice();
   const visible = hasInvoice && state.showPreview;
@@ -280,7 +285,9 @@ function updatePreviewVisibility() {
   toggleBtn.setAttribute('aria-pressed', String(visible));
   toggleBtn.title = visible ? 'Vorschau ausblenden' : 'Vorschau einblenden';
   toggleBtn.classList.toggle('off', !visible);
-  $('#preview-pane').hidden = !visible;
+  const pane = $('#preview-pane');
+  pane.classList.toggle('collapsed', !visible);
+  pane.inert = !visible; // eingeklappt: nicht fokussierbar, nicht vorgelesen
   $('#layout').classList.toggle('no-preview', !visible);
   if (visible) schedulePreview(0);
 }
@@ -676,7 +683,7 @@ let previewToken = 0;
 
 async function renderPreview() {
   const token = ++previewToken;
-  if ($('#preview-pane').hidden) return;
+  if (!isPreviewVisible()) return;
   if (!currentInvoice()) {
     previewEl.innerHTML = '<div class="preview-empty">Wähle oder erstelle eine Abrechnung, um die Vorschau zu sehen.</div>';
     previewEl.style.zoom = '';
@@ -878,7 +885,7 @@ function closeSplash() {
   splash.addEventListener('transitionend', done, { once: true });
   setTimeout(done, 700);
   revealForms();
-  if (!$('#preview-pane').hidden) fitPreview();
+  if (isPreviewVisible()) fitPreview();
 }
 $('#btn-start').addEventListener('click', closeSplash);
 $('#btn-start').focus();
