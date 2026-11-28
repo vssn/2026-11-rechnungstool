@@ -74,7 +74,7 @@ Hinweise:
 
 ## Technik & Grenzen
 
-- Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · PDF: html2pdf.js (html2canvas + jsPDF) · Anlagen: pdf-lib · Editor: TipTap.
+- Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · Seitenaufteilung auf A4: eigene Logik (Vorschau und PDF nutzen dieselben Seiten) · PDF: html2canvas + jsPDF · Anlagen: pdf-lib · Editor: TipTap.
 - Die Rechnungsseiten im PDF sind **gerenderte Bilder** (2-fache Auflösung). Der Text ist daher nicht durchsuchbar/kopierbar. Angehängte PDF-Anlagen bleiben unverändert.
 - docx-preview stellt nicht jede Word-Funktion dar (z. B. Textfelder/Formen mit absoluter Position, komplexe Feldfunktionen). Für die Vorlage am besten Tabellen ohne Rahmen für das Layout verwenden.
 - Daten im `localStorage` sind an Browser + Domain gebunden. Beim Wechsel des Browsers/der Netlify-Domain per Backup übertragen.

@@ -1,7 +1,7 @@
 import './style.css';
 import * as store from './store.js';
 import { createEditor } from './editor.js';
-import { getDefaultTemplate, renderInto, buildPdf } from './render.js';
+import { getDefaultTemplate, renderPages, buildPdf } from './render.js';
 import { heroIllustration, introStep1, introStep2 } from './illustration.js';
 
 // ---------------------------------------------------------------------------
@@ -699,13 +699,28 @@ async function renderPreview() {
   try {
     const buf = await getTemplate();
     const tmp = document.createElement('div');
-    await renderInto(tmp, { templateBuf: buf, data: buildData(), scopeHtml: editor.getHTML() });
+    const pages = await renderPages(tmp, { templateBuf: buf, data: buildData(), scopeHtml: editor.getHTML() });
     if (token !== previewToken) return;
-    previewEl.replaceChildren(...tmp.childNodes);
+    // Jede A4-Seite mit Seitenangabe darunter anzeigen
+    const styleHost = tmp.firstElementChild;
+    const sheets = pages.map((page, i) => {
+      const sheet = document.createElement('div');
+      sheet.className = 'rt-sheet';
+      const label = document.createElement('div');
+      label.className = 'rt-page-label';
+      label.textContent = `Seite ${i + 1} von ${pages.length}`;
+      sheet.append(page, label);
+      return sheet;
+    });
+    const scroller = previewEl.parentElement;
+    const scrollTop = scroller.scrollTop;
+    previewEl.replaceChildren(styleHost, ...sheets);
     fitPreview();
-    const pages = previewEl.querySelectorAll('section.docx').length;
-    statusEl.textContent = state.templateOverride ? `Vorlage: ${state.templateOverride.name}` : '';
-    if (pages > 1) statusEl.textContent += ` ${pages} Abschnitte`;
+    scroller.scrollTop = scrollTop;
+    const parts = [`${pages.length} ${pages.length === 1 ? 'Seite' : 'Seiten'}`];
+    if (state.templateOverride) parts.push(`Vorlage: ${state.templateOverride.name}`);
+    statusEl.textContent = parts.join(' · ');
+    statusEl.classList.toggle('multi', pages.length > 1);
   } catch (e) {
     if (token !== previewToken) return;
     console.error(e);
@@ -721,7 +736,7 @@ function schedulePreview(delay) {
 }
 
 function fitPreview() {
-  const sec = previewEl.querySelector('section.docx');
+  const sec = previewEl.querySelector('.rt-page');
   if (!sec) return;
   previewEl.style.zoom = '1';
   const avail = previewEl.parentElement.clientWidth - 32;

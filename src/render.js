@@ -70,14 +70,9 @@ function injectScope(root, scopeHtml) {
   }
 }
 
-/**
- * Rendert die befüllte Vorlage als HTML in `container`.
- * Gibt die gerenderten Seiten (section.docx) zurück.
- */
-export async function renderInto(container, { templateBuf, data, scopeHtml }) {
+/** Befüllt die Vorlage und rendert sie mit docx-preview (noch ohne Seitenaufteilung). */
+async function renderDocx(styleHost, body, { templateBuf, data, scopeHtml }) {
   const blob = fillTemplate(templateBuf, data);
-  const styleHost = document.createElement('div');
-  const body = document.createElement('div');
   await renderAsync(blob, body, styleHost, {
     inWrapper: false,
     breakPages: true,
@@ -90,21 +85,150 @@ export async function renderInto(container, { templateBuf, data, scopeHtml }) {
     useBase64URL: true,
     experimental: true,
   });
-  container.replaceChildren(styleHost, body);
   injectScope(body, scopeHtml);
-  return [...body.querySelectorAll('section.docx')];
 }
 
-const pxToMm = (px) => (px * 25.4) / 96;
+const MM = 96 / 25.4; // px pro mm
+const pxToMm = (px) => px / MM;
 const FOOTER_BOTTOM_MM = 12;
+/** Elemente, die nicht über einen Seitenumbruch hinweg geteilt werden. */
+const AVOID_BREAK = 'tr, p, li, img, h1, h2, h3, h4, h5, h6';
 
-async function elementToImage(el, html2canvas) {
-  const canvas = await html2canvas(el, { scale: 3, backgroundColor: null, logging: false });
-  return {
-    data: canvas.toDataURL('image/png'),
-    wMm: pxToMm(el.offsetWidth),
-    hMm: pxToMm(el.offsetHeight),
-  };
+/** Abstandhalter vor `el` einfügen, damit es auf der nächsten Seite beginnt. */
+function insertSpacer(el, height) {
+  let spacer;
+  if (el.tagName === 'TR') {
+    spacer = document.createElement('tr');
+    spacer.className = 'rt-spacer';
+    const td = document.createElement('td');
+    td.colSpan = 1000;
+    td.style.cssText = `height:${height}px;padding:0;border:none;background:transparent;`;
+    spacer.append(td);
+  } else {
+    spacer = document.createElement('div');
+    spacer.className = 'rt-spacer';
+    spacer.style.cssText = `display:block;height:${height}px;margin:0;padding:0;`;
+  }
+  el.parentNode.insertBefore(spacer, el);
+}
+
+/**
+ * Verschiebt Absätze, Tabellenzeilen usw., die über eine Seitengrenze ragen würden,
+ * auf die nächste Seite. Liefert die Anzahl der Seiten.
+ */
+function paginateFlow(flow, pageH) {
+  const rootTop = () => flow.getBoundingClientRect().top;
+  for (const el of flow.querySelectorAll(AVOID_BREAK)) {
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0 || r.height > pageH * 0.9) continue;
+    const top = r.top - rootTop();
+    const bottom = top + r.height;
+    const pageEnd = (Math.floor(top / pageH) + 1) * pageH;
+    if (bottom > pageEnd + 0.5) insertSpacer(el, pageEnd - top);
+  }
+  return Math.max(1, Math.ceil((flow.scrollHeight - 1) / pageH));
+}
+
+/** Kopf-/Fußzeile in einen flachen Abschnitts-Klon packen, damit die docx-Styles greifen. */
+function wrapInSection(section, el) {
+  const wrap = section.cloneNode(false);
+  wrap.removeAttribute('id');
+  Object.assign(wrap.style, {
+    position: 'absolute', left: '0', top: '0', margin: '0', minHeight: '0',
+    paddingTop: '0', paddingBottom: '0', boxShadow: 'none', background: 'transparent',
+  });
+  const clone = el.cloneNode(true);
+  Object.assign(clone.style, { margin: '0', minHeight: '0', position: 'static' });
+  wrap.append(clone);
+  return wrap;
+}
+
+/**
+ * Rendert die befüllte Vorlage als echte A4-Seiten (div.rt-page) in `target`.
+ * Vorschau und PDF verwenden genau diese Seiten – dadurch sehen beide gleich aus.
+ */
+export async function renderPages(target, { templateBuf, data, scopeHtml }) {
+  const measure = document.createElement('div');
+  measure.className = 'rt-measure';
+  const styleHost = document.createElement('div');
+  const body = document.createElement('div');
+  measure.append(styleHost, body);
+  document.body.append(measure);
+  try {
+    await renderDocx(styleHost, body, { templateBuf, data, scopeHtml });
+    await Promise.all([...body.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));
+    if (document.fonts?.ready) await document.fonts.ready;
+
+    const pages = [];
+    const sections = [...body.querySelectorAll('section.docx')];
+    if (!sections.length) throw new Error('Die Vorlage enthält keine darstellbaren Seiten.');
+
+    for (const section of sections) {
+      const cs = getComputedStyle(section);
+      const pageW = section.offsetWidth;
+      const pageHTotal = parseFloat(cs.minHeight) || 297 * MM;
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      const innerH = Math.floor(pageHTotal - padTop - padBottom);
+
+      // Kopf- und Fußzeile herauslösen und vermessen
+      const take = (sel) => {
+        const el = section.querySelector(`:scope > ${sel}`);
+        if (!el) return null;
+        el.remove();
+        if (!el.textContent.trim() && !el.querySelector('img')) return null;
+        const wrap = wrapInSection(section, el);
+        measure.append(wrap);
+        const h = wrap.offsetHeight;
+        wrap.remove();
+        return { wrap, h };
+      };
+      const header = take('header');
+      const footer = take('footer');
+
+      // Fließtext ohne obere/untere Ränder → ein langer Streifen mit Seitenhöhe innerH
+      Object.assign(section.style, {
+        paddingTop: '0', paddingBottom: '0', minHeight: '0', margin: '0',
+        boxShadow: 'none', background: 'transparent', position: 'relative',
+      });
+      const count = paginateFlow(section, innerH);
+
+      for (let i = 0; i < count; i++) {
+        const page = document.createElement('div');
+        page.className = 'rt-page';
+        page.style.width = `${pageW}px`;
+        page.style.height = `${pageHTotal}px`;
+
+        const viewport = document.createElement('div');
+        viewport.className = 'rt-page-body';
+        viewport.style.cssText = `position:absolute;left:0;right:0;top:${padTop}px;height:${innerH}px;overflow:hidden;`;
+        const flow = section.cloneNode(true);
+        flow.style.position = 'absolute';
+        flow.style.left = '0';
+        flow.style.top = `${-i * innerH}px`;
+        viewport.append(flow);
+        page.append(viewport);
+
+        if (header) {
+          const h = header.wrap.cloneNode(true);
+          h.style.top = `${Math.max(5 * MM, (padTop - header.h) / 2)}px`;
+          page.append(h);
+        }
+        if (footer) {
+          const f = footer.wrap.cloneNode(true);
+          // Unterkante 12 mm über dem Seitenende, aber nie im Inhaltsbereich
+          const top = Math.max(pageHTotal - padBottom + 2 * MM, pageHTotal - FOOTER_BOTTOM_MM * MM - footer.h);
+          f.style.top = `${top}px`;
+          page.append(f);
+        }
+        pages.push(page);
+      }
+    }
+    target.replaceChildren(styleHost, ...pages);
+    return pages;
+  } finally {
+    measure.remove();
+  }
 }
 
 /** Bilddatei (beliebiges Browserformat) in PNG/JPEG-Bytes für pdf-lib umwandeln. */
@@ -159,73 +283,26 @@ async function appendAttachments(pdfBytes, attachments) {
 
 /**
  * Erzeugt das komplette PDF (Rechnung + Anlagen) und gibt es als Uint8Array zurück.
+ * Jede Seite aus renderPages() wird 1:1 als Bild auf eine PDF-Seite gelegt.
  */
 export async function buildPdf({ templateBuf, data, scopeHtml, attachments = [] }) {
-  const [{ default: html2pdf }, { default: html2canvas }] = await Promise.all([import('html2pdf.js'), import('html2canvas')]);
+  const [{ jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas')]);
   const host = document.createElement('div');
   host.className = 'rt-export-host';
   document.body.append(host);
   try {
-    const sections = await renderInto(host, { templateBuf, data, scopeHtml });
-    if (!sections.length) throw new Error('Die Vorlage enthält keine darstellbaren Seiten.');
-
-    // Seitenränder aus der Vorlage übernehmen
-    const first = getComputedStyle(sections[0]);
-    const marginTop = pxToMm(parseFloat(first.paddingTop) || 0);
-    const marginBottom = pxToMm(parseFloat(first.paddingBottom) || 0);
-    const padLeft = pxToMm(parseFloat(first.paddingLeft) || 0);
-
-    // Kopf-/Fußzeile separat rendern – sie werden auf jeder PDF-Seite wiederholt.
-    const headerEl = sections[0].querySelector(':scope > header');
-    const footerEl = sections[0].querySelector(':scope > footer');
-    [headerEl, footerEl].forEach((el) => {
-      if (!el) return;
-      el.style.margin = '0';
-      el.style.minHeight = '0';
-    });
-    const headerImg = headerEl && headerEl.textContent.trim() ? await elementToImage(headerEl, html2canvas) : null;
-    const footerImg = footerEl && footerEl.textContent.trim() ? await elementToImage(footerEl, html2canvas) : null;
-
-    sections.forEach((s, i) => {
-      s.querySelectorAll(':scope > header, :scope > footer').forEach((el) => el.remove());
-      s.style.paddingTop = '0';
-      s.style.paddingBottom = '0';
-      s.style.minHeight = '0';
-      s.style.margin = '0';
-      s.style.boxShadow = 'none';
-      if (i > 0) s.style.pageBreakBefore = 'always';
-    });
-
-    const worker = html2pdf()
-      .set({
-        margin: [marginTop, 0, marginBottom, 0],
-        image: { type: 'jpeg', quality: 0.92 },
-        html2canvas: { scale: 2, backgroundColor: '#ffffff', logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
-        pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'p', 'li', 'img', 'h3', 'h4'] },
-      })
-      .from(host.lastElementChild)
-      .toPdf();
-    const pdf = await worker.get('pdf');
-
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    const pages = pdf.internal.getNumberOfPages();
-    for (let i = 1; i <= pages; i++) {
-      pdf.setPage(i);
-      if (headerImg) {
-        const y = Math.max(5, (marginTop - headerImg.hMm) / 2);
-        pdf.addImage(headerImg.data, 'PNG', padLeft, y, headerImg.wMm, headerImg.hMm);
-      }
-      if (footerImg) {
-        // Unterkante der Fußzeile 12 mm über dem Seitenende (wie in der Vorschau),
-        // aber nie in den Inhaltsbereich hinein.
-        const y = Math.max(pageH - marginBottom + 2, pageH - FOOTER_BOTTOM_MM - footerImg.hMm);
-        pdf.addImage(footerImg.data, 'PNG', (pageW - footerImg.wMm) / 2, y, footerImg.wMm, footerImg.hMm);
-      }
+    const pages = await renderPages(host, { templateBuf, data, scopeHtml });
+    let pdf = null;
+    for (const page of pages) {
+      const wMm = pxToMm(page.offsetWidth);
+      const hMm = pxToMm(page.offsetHeight);
+      const orientation = wMm > hMm ? 'landscape' : 'portrait';
+      if (!pdf) pdf = new jsPDF({ unit: 'mm', format: [wMm, hMm], orientation, compress: true });
+      else pdf.addPage([wMm, hMm], orientation);
+      const canvas = await html2canvas(page, { scale: 2, backgroundColor: '#ffffff', logging: false });
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, wMm, hMm, undefined, 'FAST');
     }
     pdf.setProperties({ title: `Rechnung ${data.rechnungsnummer || ''}`.trim(), creator: 'Rechnungstool' });
-
     const bytes = new Uint8Array(pdf.output('arraybuffer'));
     return appendAttachments(bytes, attachments);
   } finally {

@@ -183,14 +183,14 @@ fieldset.sub legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .status { color: var(--muted); font-size: 12px; }
 .preview-scroll { flex: 1; overflow: auto; padding: 16px; background: #e6e8ec; }
 .preview { width: max-content; margin: 0 auto; }
-.preview section.docx {
-  background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); margin: 0 0 16px; position: relative;
-}
-/* Fußzeile in der Vorschau unten auf der Seite (wie im PDF) */
-.preview section.docx > footer {
-  position: absolute; left: 0; right: 0; bottom: 12mm; padding-left: inherit; padding-right: inherit;
-  margin: 0 !important; min-height: 0 !important;
-}
+/* A4-Seiten (Vorschau und PDF-Export nutzen dieselben Elemente) */
+.rt-page { position: relative; overflow: hidden; background: #fff; flex: none; }
+.rt-sheet { margin: 0 0 22px; }
+.preview .rt-page { box-shadow: 0 1px 4px rgba(0, 0, 0, .18), 0 8px 24px rgba(80, 60, 120, .08); }
+.rt-page-label { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.status.multi { color: #a5627a; font-weight: 600; }
+/* Messbereich für die Seitenaufteilung: gerendert, aber unsichtbar */
+.rt-measure { position: absolute; left: -10000px; top: 0; visibility: hidden; pointer-events: none; }
 .preview-empty { padding: 40px; color: var(--muted); max-width: 420px; text-align: center; }
 .preview-empty.error { color: var(--danger); white-space: pre-wrap; }
 
@@ -209,7 +209,7 @@ fieldset.sub legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 
 /* Unsichtbarer Arbeitsbereich für den PDF-Export */
 .rt-export-host { position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none; background: #fff; }
-.rt-export-host section.docx { background: #fff; }
+.rt-export-host .rt-page { margin: 0 0 10px; }
 
 /* ---------- Dialog ---------- */
 dialog { border: 0; border-radius: 10px; padding: 0; max-width: 640px; width: calc(100% - 32px); box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
