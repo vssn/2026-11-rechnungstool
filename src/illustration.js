@@ -1,106 +1,186 @@
-// Illustration für die Titelseite: glückliche Person, glücklicher Computer und
-// eine Rechnung mit Flügeln, die in die Wolken fliegt. Reines SVG, Pastellfarben.
-const cloud = (x, y, s = 1, cls = '') => `
-  <g class="cloud ${cls}" transform="translate(${x} ${y}) scale(${s})">
-    <ellipse cx="0" cy="12" rx="46" ry="16" fill="#ffffff"/>
-    <circle cx="-18" cy="4" r="18" fill="#ffffff"/>
-    <circle cx="8" cy="-4" r="24" fill="#ffffff"/>
-    <circle cx="30" cy="6" r="15" fill="#ffffff"/>
-  </g>`;
+// Illustration für die Titelseite im Zeichenstil: Tusche-Konturen mit leichtem Zittern,
+// lose Aquarell-Flächen, Bleistift-Schraffuren und Papierstruktur. Reines SVG.
+const INK = '#4b4060';
 
-const sparkle = (x, y, s = 1, color = '#f7c873') => `
-  <path class="sparkle" transform="translate(${x} ${y}) scale(${s})"
-    d="M0 -9 C1.5 -2 2 -1.5 9 0 C2 1.5 1.5 2 0 9 C-1.5 2 -2 1.5 -9 0 C-2 -1.5 -1.5 -2 0 -9Z" fill="${color}"/>`;
+const attrs = (a) => Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(' ');
+const el = (tag, a) => `<${tag} ${attrs(a)}/>`;
+
+/**
+ * Ein Bildteil aus Formen: zuerst die Aquarell-Flächen (leicht versetzt, ausgefranst),
+ * darüber die Tusche-Konturen (zittrig). s = { t, a, fill?, ink?, w?, stroke? }
+ */
+function unit(shapes, cls = '') {
+  const fills = shapes
+    .filter((s) => s.fill)
+    .map((s) => el(s.t, { ...s.a, fill: s.fill, stroke: 'none' }))
+    .join('');
+  const inks = shapes
+    .filter((s) => s.ink !== false)
+    .map((s) => el(s.t, {
+      ...s.a,
+      fill: s.inkFill || 'none',
+      stroke: s.stroke || INK,
+      'stroke-width': s.w || 2.4,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      ...(s.op ? { opacity: s.op } : {}),
+    }))
+    .join('');
+  return `<g class="${cls}"><g filter="url(#hd-wash)" transform="translate(1.5 1.5)">${fills}</g><g filter="url(#hd-ink)">${inks}</g></g>`;
+}
+
+/** Bleistift-Schraffur: parallele, leicht schräge Striche in einem Rechteck. */
+function hatch(x, y, w, h, gap = 6, slant = 6) {
+  let d = '';
+  for (let i = 0; i <= w; i += gap) d += `M${x + i} ${y + h} l${slant} ${-h} `;
+  return { t: 'path', a: { d }, w: 1.2, op: 0.45 };
+}
+
+const cloud = (x, y, s, cls) => `<g transform="translate(${x} ${y}) scale(${s})">${unit([{
+  t: 'path',
+  a: { d: 'M-46 20 C-58 18 -56 0 -40 2 C-40 -14 -20 -18 -12 -8 C-6 -28 22 -28 24 -8 C36 -14 50 -4 44 8 C56 10 54 24 40 22 Z' },
+  fill: '#ffffff',
+  w: 2.2,
+}, {
+  t: 'path', a: { d: 'M-30 14 C-24 18 -14 18 -8 14' }, w: 1.4, op: 0.5,
+}], `cloud ${cls}`)}</g>`;
+
+const sparkle = (x, y, s, color) => `<g transform="translate(${x} ${y}) scale(${s})">${unit([{
+  t: 'path',
+  a: { d: 'M0 -10 C1.5 -3 3 -1.5 10 0 C3 1.5 1.5 3 0 10 C-1.5 3 -3 1.5 -10 0 C-3 -1.5 -1.5 -3 0 -10Z' },
+  fill: color,
+  w: 1.6,
+}], 'sparkle')}</g>`;
 
 export const heroIllustration = `
 <svg class="hero-svg" viewBox="0 0 520 420" role="img" aria-labelledby="hero-title" xmlns="http://www.w3.org/2000/svg">
-  <title id="hero-title">Eine fröhliche Person und ein lächelnder Computer schauen einer Rechnung mit Flügeln nach, die in die Wolken fliegt.</title>
+  <title id="hero-title">Gezeichnetes Bild: Eine fröhliche Person und ein lächelnder Computer schauen einer Rechnung mit Flügeln nach, die in die Wolken fliegt.</title>
   <defs>
-    <linearGradient id="hero-sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#dcecff"/>
-      <stop offset="0.6" stop-color="#f3e9ff"/>
-      <stop offset="1" stop-color="#ffeef4"/>
-    </linearGradient>
+    <!-- zittrige Tuschelinie -->
+    <filter id="hd-ink" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <!-- ausgefranste Aquarellfläche mit etwas Körnung -->
+    <filter id="hd-wash" x="-15%" y="-15%" width="130%" height="130%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.025" numOctaves="3" seed="3" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="9" xChannelSelector="R" yChannelSelector="G" result="d"/>
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="11" result="g"/>
+      <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.4 1.25" result="ga"/>
+      <feComposite in="d" in2="ga" operator="in" result="grainy"/>
+      <feGaussianBlur in="grainy" stdDeviation="0.5" result="soft"/>
+      <feComponentTransfer in="soft"><feFuncA type="linear" slope="0.92"/></feComponentTransfer>
+    </filter>
+    <!-- großflächige Farbwolken für den Himmel -->
+    <filter id="hd-sky" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="3" seed="5" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="40" xChannelSelector="R" yChannelSelector="G"/>
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <!-- Papierkörnung -->
+    <filter id="hd-paper" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="2" stitchTiles="stitch" result="p"/>
+      <feColorMatrix in="p" type="matrix" values="0 0 0 0 0.55  0 0 0 0 0.45  0 0 0 0 0.32  0 0 0 -0.7 0.42"/>
+    </filter>
+    <clipPath id="hd-sheet"><rect x="6" y="6" width="508" height="408" rx="22"/></clipPath>
   </defs>
 
-  <rect x="0" y="0" width="520" height="420" rx="28" fill="url(#hero-sky)"/>
-  <circle cx="455" cy="70" r="30" fill="#fff4c9"/>
-  <circle cx="455" cy="70" r="42" fill="#fff4c9" opacity=".45"/>
+  <!-- Papier -->
+  <g clip-path="url(#hd-sheet)">
+    <rect x="0" y="0" width="520" height="420" fill="#fbf6ec"/>
+    <g filter="url(#hd-sky)" opacity=".75">
+      <ellipse cx="150" cy="90" rx="190" ry="90" fill="#d9e9fb"/>
+      <ellipse cx="400" cy="130" rx="150" ry="80" fill="#f1e4fb"/>
+      <ellipse cx="300" cy="250" rx="220" ry="60" fill="#fde6ee" opacity=".7"/>
+    </g>
+    <rect x="0" y="0" width="520" height="420" filter="url(#hd-paper)"/>
+  </g>
+  <rect x="6" y="6" width="508" height="408" rx="22" fill="none" stroke="${INK}" stroke-width="1.6" opacity=".35" filter="url(#hd-ink)"/>
 
-  ${cloud(110, 70, 1.05, 'c1')}
-  ${cloud(400, 140, 0.8, 'c2')}
-  ${cloud(270, 40, 0.65, 'c3')}
+  <!-- Sonne -->
+  ${unit([
+    { t: 'circle', a: { cx: 455, cy: 72, r: 26 }, fill: '#ffe7a3' },
+    { t: 'path', a: { d: 'M455 32 v-10 M455 112 v10 M415 72 h-10 M495 72 h10 M427 44 l-7 -7 M483 100 l7 7 M483 44 l7 -7 M427 100 l-7 7' }, w: 2 },
+  ])}
+
+  ${cloud(110, 72, 1.05, 'c1')}
+  ${cloud(400, 142, 0.8, 'c2')}
+  ${cloud(268, 44, 0.62, 'c3')}
 
   <!-- Flugspur -->
-  <path d="M232 196 C 250 160, 290 170, 300 140" fill="none" stroke="#c9b8f0" stroke-width="3"
-        stroke-linecap="round" stroke-dasharray="2 9"/>
+  ${unit([{ t: 'path', a: { d: 'M232 194 C 250 160, 290 172, 300 142', 'stroke-dasharray': '3 10' }, w: 2.4, op: 0.7 }])}
 
   <!-- Rechnung mit Flügeln -->
-  <g class="flying-invoice">
-    <g transform="translate(318 104) rotate(-10)">
-      <path class="wing wing-l" d="M-30 -6 C -62 -34, -88 -18, -84 -2 C -96 2, -88 18, -72 14 C -74 26, -52 28, -30 12 Z"
-            fill="#ffdbe6" stroke="#f2b3c7" stroke-width="2.5" stroke-linejoin="round"/>
-      <path class="wing wing-l" d="M-36 0 C -54 -10, -66 -6, -70 2 M-36 6 C -50 6, -60 12, -62 16" fill="none" stroke="#f2b3c7" stroke-width="2" stroke-linecap="round"/>
-      <path class="wing wing-r" d="M30 -6 C 62 -34, 88 -18, 84 -2 C 96 2, 88 18, 72 14 C 74 26, 52 28, 30 12 Z"
-            fill="#ffdbe6" stroke="#f2b3c7" stroke-width="2.5" stroke-linejoin="round"/>
-      <path class="wing wing-r" d="M36 0 C 54 -10, 66 -6, 70 2 M36 6 C 50 6, 60 12, 62 16" fill="none" stroke="#f2b3c7" stroke-width="2" stroke-linecap="round"/>
-      <rect x="-30" y="-40" width="60" height="78" rx="6" fill="#fffdf7" stroke="#d9d2ee" stroke-width="2.5"/>
-      <path d="M18 -40 L30 -28 L18 -28 Z" fill="#ece6fb"/>
-      <rect x="-20" y="-30" width="26" height="5" rx="2.5" fill="#b9a8ec"/>
-      <rect x="-20" y="-16" width="40" height="3.5" rx="1.75" fill="#d5dcef"/>
-      <rect x="-20" y="-8" width="34" height="3.5" rx="1.75" fill="#d5dcef"/>
-      <rect x="-20" y="0" width="40" height="3.5" rx="1.75" fill="#d5dcef"/>
-      <rect x="-20" y="8" width="22" height="3.5" rx="1.75" fill="#d5dcef"/>
-      <circle cx="12" cy="24" r="9" fill="#bfe8d3"/>
-      <text x="12" y="28" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#4c9a76">€</text>
-    </g>
-  </g>
-  ${sparkle(250, 120, 1.1)}
-  ${sparkle(392, 78, 0.8, '#f4a9c0')}
-  ${sparkle(360, 170, 0.6, '#a9c8f4')}
+  <g class="flying-invoice"><g transform="translate(318 104) rotate(-10)">
+    ${unit([
+      { t: 'path', a: { class: 'wing wing-l', d: 'M-30 -6 C -62 -34, -88 -18, -84 -2 C -96 2, -88 18, -72 14 C -74 26, -52 28, -30 12 Z' }, fill: '#ffd3e0' },
+      { t: 'path', a: { class: 'wing wing-l', d: 'M-36 0 C -54 -10, -66 -6, -72 0 M-36 6 C -50 6, -60 12, -64 17' }, w: 1.6, op: 0.8 },
+      { t: 'path', a: { class: 'wing wing-r', d: 'M30 -6 C 62 -34, 88 -18, 84 -2 C 96 2, 88 18, 72 14 C 74 26, 52 28, 30 12 Z' }, fill: '#ffd3e0' },
+      { t: 'path', a: { class: 'wing wing-r', d: 'M36 0 C 54 -10, 66 -6, 72 0 M36 6 C 50 6, 60 12, 64 17' }, w: 1.6, op: 0.8 },
+      { t: 'path', a: { d: 'M-28 -40 L18 -40 L30 -28 L30 37 L-28 38 Z' }, fill: '#fffdf6' },
+      { t: 'path', a: { d: 'M18 -40 L18 -28 L30 -28' }, fill: '#ece6fb', w: 2 },
+      { t: 'path', a: { d: 'M-19 -28 h22' }, stroke: '#9d8ae0', w: 4 },
+      { t: 'path', a: { d: 'M-19 -15 h36 M-19 -7 h30 M-19 1 h36 M-19 9 h20' }, w: 1.6, op: 0.6 },
+      { t: 'circle', a: { cx: 12, cy: 24, r: 9 }, fill: '#bfe8d3', w: 1.8 },
+      { t: 'path', a: { d: 'M16 19.5 C12 17 8 19 8 24 C8 29 12 31 16 28.5 M6 22.5 h7 M6 25.5 h7' }, stroke: '#3f7d62', w: 1.6 },
+    ])}
+  </g></g>
+  <!-- Bewegungsstriche -->
+  ${unit([{ t: 'path', a: { d: 'M262 150 q-8 6 -16 6 M270 162 q-10 6 -20 5 M282 170 q-8 5 -16 5' }, w: 1.6, op: 0.55 }])}
+  ${sparkle(250, 118, 1.1, '#f7cf73')}
+  ${sparkle(392, 80, 0.8, '#f4a9c0')}
+  ${sparkle(360, 172, 0.6, '#a9c8f4')}
 
   <!-- Boden -->
-  <ellipse cx="260" cy="392" rx="230" ry="20" fill="#dff3e6"/>
+  ${unit([
+    { t: 'path', a: { d: 'M40 392 C 120 376, 400 374, 482 390 C 420 404, 110 406, 40 392 Z' }, fill: '#dcf1e2', w: 1.8, op: 0.7 },
+    { t: 'path', a: { d: 'M70 388 q4 -8 8 0 M90 392 q3 -6 6 0 M452 389 q4 -8 8 0 M432 393 q3 -6 6 0' }, stroke: '#6aa58a', w: 1.6 },
+  ])}
 
   <!-- Schreibtisch -->
-  <rect x="96" y="300" width="250" height="12" rx="6" fill="#f6d5ac"/>
-  <rect x="112" y="312" width="10" height="78" rx="4" fill="#efc694"/>
-  <rect x="320" y="312" width="10" height="78" rx="4" fill="#efc694"/>
+  ${unit([
+    hatch(132, 368, 178, 18, 9, 9),
+    { t: 'path', a: { d: 'M112 312 h10 v76 h-10 Z' }, fill: '#efc591' },
+    { t: 'path', a: { d: 'M320 312 h10 v76 h-10 Z' }, fill: '#efc591' },
+    { t: 'path', a: { d: 'M95 300 C 160 298, 280 298, 347 300 L 346 312 C 280 313, 160 313, 96 312 Z' }, fill: '#f6d4a8' },
+  ])}
 
   <!-- Computer -->
-  <g class="computer">
-    <path d="M206 284 h28 l6 16 h-40 Z" fill="#b9a8ec"/>
-    <rect x="140" y="190" width="160" height="96" rx="14" fill="#cdbdf3"/>
-    <rect x="152" y="202" width="136" height="72" rx="8" fill="#f4fbff"/>
-    <path d="M196 230 q7 -9 14 0" fill="none" stroke="#5e5486" stroke-width="3.5" stroke-linecap="round"/>
-    <path d="M230 230 q7 -9 14 0" fill="none" stroke="#5e5486" stroke-width="3.5" stroke-linecap="round"/>
-    <circle cx="190" cy="244" r="6" fill="#ffc9d8"/>
-    <circle cx="250" cy="244" r="6" fill="#ffc9d8"/>
-    <path d="M206 244 q14 16 28 0" fill="#ff9fb8" stroke="#5e5486" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-    <rect x="150" y="294" width="64" height="6" rx="3" fill="#e4dcfa"/>
-  </g>
+  ${unit([
+    { t: 'path', a: { d: 'M206 284 h28 l6 16 h-40 Z' }, fill: '#b9a8ec' },
+    { t: 'rect', a: { x: 140, y: 190, width: 160, height: 96, rx: 14 }, fill: '#cdbdf3' },
+    hatch(284, 196, 10, 84, 5, 4),
+    { t: 'rect', a: { x: 152, y: 202, width: 136, height: 72, rx: 8 }, fill: '#f4fbff', w: 1.8 },
+    { t: 'path', a: { d: 'M196 230 q7 -10 14 0 M230 230 q7 -10 14 0' }, w: 3.2 },
+    { t: 'circle', a: { cx: 190, cy: 244, r: 6 }, fill: '#ffc3d4', ink: false },
+    { t: 'circle', a: { cx: 250, cy: 244, r: 6 }, fill: '#ffc3d4', ink: false },
+    { t: 'path', a: { d: 'M206 244 q14 17 28 0 Z' }, fill: '#ff9fb8', w: 2.6 },
+    { t: 'path', a: { d: 'M150 296 h62' }, w: 2 },
+  ])}
 
   <!-- Person -->
-  <g class="person">
-    <rect x="378" y="330" width="16" height="56" rx="8" fill="#9fb6e6"/>
-    <rect x="404" y="330" width="16" height="56" rx="8" fill="#9fb6e6"/>
-    <ellipse cx="386" cy="388" rx="13" ry="6" fill="#7d8fb8"/>
-    <ellipse cx="412" cy="388" rx="13" ry="6" fill="#7d8fb8"/>
-    <path class="arm arm-l" d="M378 268 C 360 250, 350 230, 346 208" fill="none" stroke="#f6cfb3" stroke-width="13" stroke-linecap="round"/>
-    <path class="arm arm-r" d="M420 268 C 438 250, 448 230, 452 208" fill="none" stroke="#f6cfb3" stroke-width="13" stroke-linecap="round"/>
-    <circle cx="346" cy="205" r="8" fill="#f9d8bf"/>
-    <circle cx="452" cy="205" r="8" fill="#f9d8bf"/>
-    <path d="M370 268 C 370 252, 382 246, 399 246 C 416 246, 428 252, 428 268 L 426 340 L 372 340 Z" fill="#aee3c9"/>
-    <path d="M386 248 L399 262 L412 248" fill="none" stroke="#8ccfb0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="392" y="230" width="14" height="18" rx="6" fill="#f6cfb3"/>
-    <circle cx="399" cy="212" r="27" fill="#f9d8bf"/>
-    <path d="M372 210 C 368 182, 394 174, 410 182 C 426 186, 430 200, 427 210 C 420 196, 404 192, 392 196 C 384 198, 376 204, 372 210 Z" fill="#9a7563"/>
-    <path d="M386 210 q5 -6 10 0" fill="none" stroke="#5a4a44" stroke-width="3" stroke-linecap="round"/>
-    <path d="M404 210 q5 -6 10 0" fill="none" stroke="#5a4a44" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="383" cy="221" r="4.5" fill="#ffc2cf"/>
-    <circle cx="417" cy="221" r="4.5" fill="#ffc2cf"/>
-    <path d="M391 222 q9 11 18 0" fill="#ff9fb8" stroke="#5a4a44" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
-  </g>
+  ${unit([
+    { t: 'path', a: { d: 'M378 330 h16 v54 h-16 Z' }, fill: '#9fb6e6' },
+    { t: 'path', a: { d: 'M404 330 h16 v54 h-16 Z' }, fill: '#9fb6e6' },
+    { t: 'ellipse', a: { cx: 385, cy: 388, rx: 13, ry: 6 }, fill: '#7d8fb8' },
+    { t: 'ellipse', a: { cx: 413, cy: 388, rx: 13, ry: 6 }, fill: '#7d8fb8' },
+    { t: 'path', a: { d: 'M378 268 C 360 250, 350 230, 346 208' }, w: 16 },
+    { t: 'path', a: { d: 'M378 268 C 360 250, 350 230, 346 208' }, stroke: '#f8d5bb', w: 11 },
+    { t: 'path', a: { d: 'M420 268 C 438 250, 448 230, 452 208' }, w: 16 },
+    { t: 'path', a: { d: 'M420 268 C 438 250, 448 230, 452 208' }, stroke: '#f8d5bb', w: 11 },
+    { t: 'circle', a: { cx: 346, cy: 204, r: 8 }, fill: '#f8d5bb', inkFill: '#f8d5bb', w: 2.2 },
+    { t: 'circle', a: { cx: 452, cy: 204, r: 8 }, fill: '#f8d5bb', inkFill: '#f8d5bb', w: 2.2 },
+    { t: 'path', a: { d: 'M370 268 C 370 252, 382 246, 399 246 C 416 246, 428 252, 428 268 L 426 340 L 372 340 Z' }, fill: '#aee3c9' },
+    hatch(408, 262, 16, 74, 5, 3),
+    { t: 'path', a: { d: 'M386 248 L399 262 L412 248' }, w: 2 },
+    { t: 'path', a: { d: 'M392 230 h14 v18 h-14 Z' }, fill: '#f8d5bb', ink: false },
+    { t: 'circle', a: { cx: 399, cy: 212, r: 27 }, fill: '#fadcc4' },
+    { t: 'path', a: { d: 'M372 210 C 368 182, 394 174, 410 182 C 426 186, 430 200, 427 210 C 420 196, 404 192, 392 196 C 384 198, 376 204, 372 210 Z' }, fill: '#9a7563' },
+    { t: 'path', a: { d: 'M386 210 q5 -7 10 0 M404 210 q5 -7 10 0' }, w: 2.8 },
+    { t: 'circle', a: { cx: 383, cy: 221, r: 4.5 }, fill: '#ffbccb', ink: false },
+    { t: 'circle', a: { cx: 417, cy: 221, r: 4.5 }, fill: '#ffbccb', ink: false },
+    { t: 'path', a: { d: 'M391 222 q9 12 18 0 Z' }, fill: '#ff9fb8', w: 2.4 },
+  ], 'person')}
 </svg>`;
 
 // Kleine schematische Bilder für die Einführung

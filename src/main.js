@@ -196,6 +196,19 @@ function renderSidebar() {
     const brutto = round2(toNum(inv.netto) * (1 + toNum(inv.ustSatz) / 100));
     li.querySelector('.s').textContent = `${fmtDate(inv.datum) || '–'} · ${eur.format(brutto)}`;
     li.addEventListener('click', () => selectInvoice(inv.id));
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'li-more';
+    more.title = 'Weitere Aktionen';
+    more.setAttribute('aria-label', `Weitere Aktionen für ${inv.nummer || 'Abrechnung'}`);
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openInvoiceMenu(more, inv.id);
+    });
+    li.append(more);
     il.append(li);
   }
   if (state.projectId && !projectInvoices(state.projectId).length) il.innerHTML = '<li class="muted">Noch keine Abrechnungen</li>';
@@ -307,11 +320,12 @@ function selectProject(id) {
 }
 
 function selectInvoice(id) {
-  if (id === state.invoiceId) return;
-  if (!confirmDiscard(['invoice'])) return;
+  if (id === state.invoiceId) return true;
+  if (!confirmDiscard(['invoice'])) return false;
   state.invoiceId = id;
   persistUi();
   loadForms({ animate: true });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -455,16 +469,19 @@ function newInvoice(base = null) {
 }
 
 $('#btn-new-invoice').addEventListener('click', () => newInvoice());
-$('#btn-duplicate-invoice').addEventListener('click', () => {
-  const inv = currentInvoice();
+function duplicateInvoice(id = state.invoiceId) {
+  const inv = state.invoices.find((i) => i.id === id);
   if (!inv) return;
-  if (state.dirty.invoice) saveGroup('invoice', { quiet: true });
+  // Bei der geöffneten Abrechnung zuerst die aktuellen Eingaben übernehmen
+  if (id === state.invoiceId && state.dirty.invoice) saveGroup('invoice', { quiet: true });
+  const before = state.invoiceId;
   newInvoice(inv);
-  toast('Abrechnung dupliziert');
-});
+  if (state.invoiceId !== before) toast(`Abrechnung „${inv.nummer || 'ohne Nummer'}“ dupliziert`);
+}
+$('#btn-duplicate-invoice').addEventListener('click', () => duplicateInvoice());
 
-$('#btn-delete-invoice').addEventListener('click', async () => {
-  const inv = currentInvoice();
+async function deleteInvoice(id = state.invoiceId) {
+  const inv = state.invoices.find((i) => i.id === id);
   if (!inv) return;
   const brutto = amounts(inv).brutto;
   const details = [fmtDate(inv.datum), eur.format(brutto)].filter(Boolean).join(', ');
@@ -483,12 +500,104 @@ $('#btn-delete-invoice').addEventListener('click', async () => {
     toast('Löschen fehlgeschlagen – localStorage nicht beschreibbar.', 'error');
     return;
   }
-  state.invoiceId = projectInvoices(state.projectId)[0]?.id ?? null;
-  setDirty('invoice', false);
-  persistUi();
-  loadForms({ animate: true });
+  if (inv.id === state.invoiceId) {
+    state.invoiceId = projectInvoices(state.projectId)[0]?.id ?? null;
+    setDirty('invoice', false);
+    persistUi();
+    loadForms({ animate: true });
+  } else {
+    // Eine andere Abrechnung wurde gelöscht – geöffnete Eingaben bleiben unberührt
+    renderSidebar();
+    updateWelcome();
+  }
   toast(`Abrechnung „${inv.nummer || 'ohne Nummer'}“ gelöscht`);
+}
+$('#btn-delete-invoice').addEventListener('click', () => deleteInvoice());
+
+// ---------------------------------------------------------------------------
+// ⋯-Menü an den Abrechnungen in der Seitenleiste
+// ---------------------------------------------------------------------------
+const ICONS = {
+  copy: '<path d="M9 9h10v10H9z"/><path d="M5 15V5h10"/>',
+  pdf: '<path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 19h14"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+};
+const invoiceMenu = document.createElement('div');
+invoiceMenu.className = 'menu';
+invoiceMenu.setAttribute('role', 'menu');
+invoiceMenu.hidden = true;
+document.body.append(invoiceMenu);
+let menuTrigger = null;
+
+function closeInvoiceMenu({ focusTrigger = false } = {}) {
+  if (invoiceMenu.hidden) return;
+  invoiceMenu.hidden = true;
+  menuTrigger?.setAttribute('aria-expanded', 'false');
+  menuTrigger?.closest('li')?.classList.remove('menu-open');
+  if (focusTrigger) menuTrigger?.focus();
+  menuTrigger = null;
+}
+
+function openInvoiceMenu(trigger, id) {
+  const wasOpenHere = menuTrigger === trigger;
+  closeInvoiceMenu();
+  if (wasOpenHere) return; // zweiter Klick schließt
+  const items = [
+    { label: 'Duplizieren', icon: 'copy', run: () => duplicateInvoice(id) },
+    { label: 'PDF herunterladen', icon: 'pdf', run: () => { if (selectInvoice(id)) downloadPdf(); } },
+    { sep: true },
+    { label: 'Rechnung löschen', icon: 'trash', danger: true, run: () => deleteInvoice(id) },
+  ];
+  invoiceMenu.replaceChildren(...items.map((it) => {
+    if (it.sep) {
+      const hr = document.createElement('div');
+      hr.className = 'menu-sep';
+      hr.setAttribute('role', 'separator');
+      return hr;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.className = `menu-item${it.danger ? ' danger' : ''}`;
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[it.icon]}</svg><span></span>`;
+    b.querySelector('span').textContent = it.label;
+    b.addEventListener('click', () => {
+      closeInvoiceMenu();
+      it.run();
+    });
+    return b;
+  }));
+
+  menuTrigger = trigger;
+  trigger.setAttribute('aria-expanded', 'true');
+  trigger.closest('li')?.classList.add('menu-open');
+  invoiceMenu.hidden = false;
+  // Unter dem Button ausrichten, bei Platzmangel nach oben öffnen
+  const r = trigger.getBoundingClientRect();
+  const mw = invoiceMenu.offsetWidth;
+  const mh = invoiceMenu.offsetHeight;
+  const left = Math.min(Math.max(8, r.right - mw), window.innerWidth - mw - 8);
+  const below = r.bottom + 4 + mh < window.innerHeight - 8;
+  invoiceMenu.style.left = `${left}px`;
+  invoiceMenu.style.top = `${below ? r.bottom + 4 : r.top - mh - 4}px`;
+  invoiceMenu.querySelector('.menu-item')?.focus();
+}
+
+invoiceMenu.addEventListener('keydown', (e) => {
+  const items = [...invoiceMenu.querySelectorAll('.menu-item')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+  if (e.key === 'End') { e.preventDefault(); items.at(-1).focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeInvoiceMenu({ focusTrigger: true }); }
+  if (e.key === 'Tab') closeInvoiceMenu();
 });
+document.addEventListener('pointerdown', (e) => {
+  if (!invoiceMenu.hidden && !invoiceMenu.contains(e.target) && !menuTrigger?.contains(e.target)) closeInvoiceMenu();
+});
+window.addEventListener('resize', () => closeInvoiceMenu());
+document.addEventListener('scroll', () => closeInvoiceMenu(), true);
 
 // Leistungsumfang als Projektvorlage
 $('#btn-scope-store').addEventListener('click', () => {
