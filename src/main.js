@@ -44,7 +44,8 @@ function fillForm(form, data) {
   for (const el of form.elements) {
     if (!el.name) continue;
     const v = getPath(data, el.name);
-    el.value = v ?? '';
+    if (el.type === 'checkbox') el.checked = !!v;
+    else el.value = v ?? '';
   }
 }
 function readForm(form) {
@@ -52,7 +53,8 @@ function readForm(form) {
   for (const el of form.elements) {
     if (!el.name) continue;
     let v = el.value;
-    if (el.type === 'number') v = v === '' ? '' : Number(v);
+    if (el.type === 'checkbox') v = el.checked;
+    else if (el.type === 'number') v = v === '' ? '' : Number(v);
     else v = v.trim();
     setPath(out, el.name, v);
   }
@@ -67,6 +69,27 @@ function toast(msg, type = 'ok') {
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, type === 'error' ? 6000 : 2500);
+}
+
+/**
+ * Bestätigungsdialog im App-Stil (statt window.confirm, das manche Browser unterdrücken).
+ * Liefert ein Promise<boolean>.
+ */
+function confirmDialog({ title, text, ok = 'Löschen', danger = true }) {
+  const dlg = $('#dlg-confirm');
+  $('#confirm-title').textContent = title;
+  $('#confirm-text').textContent = text;
+  const okBtn = $('#confirm-ok');
+  okBtn.textContent = ok;
+  okBtn.classList.toggle('danger-solid', danger);
+  okBtn.classList.toggle('primary', !danger);
+  dlg.classList.toggle('is-danger', danger);
+  dlg.returnValue = '';
+  dlg.showModal();
+  $('#confirm-cancel').focus(); // sichere Voreinstellung: Enter bricht ab
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+  });
 }
 
 const debounce = (fn, ms) => {
@@ -351,6 +374,7 @@ function createProject() {
     name: 'Neues Projekt',
     ag: { name: '', zusatz: '', strasse: '', plz: '', ort: '', land: '' },
     anrede: 'Sehr geehrte Damen und Herren,',
+    projektAufRechnung: false,
     stundensatz: '',
     ustSatz: 19,
     zahlungsziel: 14,
@@ -368,11 +392,17 @@ function createProject() {
 }
 $('#btn-new-project').addEventListener('click', createProject);
 
-$('#btn-delete-project').addEventListener('click', () => {
+$('#btn-delete-project').addEventListener('click', async () => {
   const p = currentProject();
   if (!p) return;
   const n = state.invoices.filter((i) => i.projectId === p.id).length;
-  if (!confirm(`Projekt „${p.name}“ inkl. ${n} Abrechnung(en) endgültig aus diesem Browser löschen?`)) return;
+  const sure = await confirmDialog({
+    title: 'Projekt löschen?',
+    text: `Das Projekt „${p.name || 'ohne Namen'}“${n ? ` und ${n === 1 ? 'seine Abrechnung' : `alle ${n} Abrechnungen`}` : ''} `
+      + 'werden endgültig aus diesem Browser gelöscht. Das kann nicht rückgängig gemacht werden.',
+    ok: 'Projekt löschen',
+  });
+  if (!sure) return;
   state.projects = state.projects.filter((x) => x.id !== p.id);
   state.invoices = state.invoices.filter((i) => i.projectId !== p.id);
   store.save('projects', state.projects);
@@ -382,7 +412,8 @@ $('#btn-delete-project').addEventListener('click', () => {
   setDirty('project', false);
   setDirty('invoice', false);
   persistUi();
-  loadForms();
+  loadForms({ animate: true });
+  toast(`Projekt „${p.name || 'ohne Namen'}“ gelöscht`);
 });
 
 function newInvoice(base = null) {
@@ -425,17 +456,31 @@ $('#btn-duplicate-invoice').addEventListener('click', () => {
   toast('Abrechnung dupliziert');
 });
 
-$('#btn-delete-invoice').addEventListener('click', () => {
+$('#btn-delete-invoice').addEventListener('click', async () => {
   const inv = currentInvoice();
   if (!inv) return;
-  if (!confirm(`Abrechnung „${inv.nummer}“ endgültig aus diesem Browser löschen?`)) return;
-  state.invoices = state.invoices.filter((i) => i.id !== inv.id);
-  store.save('invoices', state.invoices);
+  const brutto = amounts(inv).brutto;
+  const details = [fmtDate(inv.datum), eur.format(brutto)].filter(Boolean).join(', ');
+  const sure = await confirmDialog({
+    title: 'Abrechnung löschen?',
+    text: `Die Abrechnung „${inv.nummer || 'ohne Nummer'}“${details ? ` (${details})` : ''} wird endgültig aus diesem Browser gelöscht. `
+      + 'Das kann nicht rückgängig gemacht werden.',
+    ok: 'Abrechnung löschen',
+  });
+  if (!sure) return;
+  const list = state.attachments.get(inv.id) || [];
+  list.forEach((a) => a.url && URL.revokeObjectURL(a.url));
   state.attachments.delete(inv.id);
+  state.invoices = state.invoices.filter((i) => i.id !== inv.id);
+  if (!store.save('invoices', state.invoices)) {
+    toast('Löschen fehlgeschlagen – localStorage nicht beschreibbar.', 'error');
+    return;
+  }
   state.invoiceId = projectInvoices(state.projectId)[0]?.id ?? null;
   setDirty('invoice', false);
   persistUi();
-  loadForms();
+  loadForms({ animate: true });
+  toast(`Abrechnung „${inv.nummer || 'ohne Nummer'}“ gelöscht`);
 });
 
 // Leistungsumfang als Projektvorlage
@@ -570,9 +615,11 @@ export const PLACEHOLDERS = [
   ['ag_land', 'Auftraggeber: Land'],
   ['anrede', 'Anrede (aus dem Projekt)'],
   ['projekt', 'Projektname'],
+  ['{{#zeige_projekt}} … {{/zeige_projekt}}', 'Bedingung: nur wenn „Projektname auf der Rechnung anzeigen“ angehakt ist'],
   ['rechnungsnummer', 'Rechnungsnummer'],
   ['rechnungsdatum', 'Rechnungsdatum (TT.MM.JJJJ)'],
   ['leistungszeitraum', 'Leistungszeitraum (von – bis)'],
+  ['{{#zeige_leistungszeitraum}} … {{/zeige_leistungszeitraum}}', 'Bedingung: nur wenn ein Leistungszeitraum eingetragen ist'],
   ['stunden', 'Stunden'],
   ['stundensatz', 'Stundensatz (€)'],
   ['netto', 'Nettobetrag (€)'],
@@ -595,10 +642,12 @@ function buildData() {
     : fmtDate(i.von || i.bis);
   const data = {
     projekt: p.name,
+    zeige_projekt: !!p.projektAufRechnung,
     anrede: p.anrede,
     rechnungsnummer: i.nummer,
     rechnungsdatum: fmtDate(i.datum),
     leistungszeitraum: zeitraum,
+    zeige_leistungszeitraum: !!zeitraum,
     stunden: i.stunden === '' ? '' : num.format(i.stunden),
     stundensatz: i.stundensatz === '' ? '' : eur.format(i.stundensatz),
     netto: eur.format(a.netto),
@@ -717,7 +766,7 @@ phList.innerHTML = '<table><tbody></tbody></table>';
 for (const [k, d] of PLACEHOLDERS) {
   const tr = document.createElement('tr');
   tr.innerHTML = '<td><code></code></td><td></td>';
-  tr.querySelector('code').textContent = `{{${k}}}`;
+  tr.querySelector('code').textContent = k.startsWith('{{') ? k : `{{${k}}}`;
   tr.lastChild.textContent = d;
   phList.querySelector('tbody').append(tr);
 }
@@ -768,8 +817,15 @@ async function importBackupFile(e) {
 $('#file-import').addEventListener('change', importBackupFile);
 $('#file-import-welcome').addEventListener('change', importBackupFile);
 
-$('#btn-wipe').addEventListener('click', () => {
-  if (!confirm('Wirklich ALLE Daten (Auftragnehmer, Projekte, Abrechnungen) aus diesem Browser löschen? Das kann nicht rückgängig gemacht werden.')) return;
+$('#btn-wipe').addEventListener('click', async () => {
+  dlg.close();
+  const sure = await confirmDialog({
+    title: 'Alle Daten löschen?',
+    text: 'Auftragnehmer, alle Projekte und alle Abrechnungen werden endgültig aus diesem Browser gelöscht. '
+      + 'Exportiere vorher ein Backup, falls du die Daten noch brauchst.',
+    ok: 'Alles löschen',
+  });
+  if (!sure) return;
   store.wipe();
   Object.keys(state.dirty).forEach((g) => setDirty(g, false));
   location.reload();

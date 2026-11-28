@@ -52,6 +52,8 @@ Platzhalter werden in doppelten geschweiften Klammern geschrieben, z. B. `{{rech
 | `{{an_bank}}`, `{{an_iban}}`, `{{an_bic}}` | Bankverbindung |
 | `{{ag_name}}`, `{{ag_zusatz}}`, `{{ag_strasse}}`, `{{ag_plz}}`, `{{ag_ort}}`, `{{ag_land}}` | Auftraggeber-Adresse |
 | `{{anrede}}`, `{{projekt}}` | aus dem Projekt |
+| `{{#zeige_projekt}}…{{/zeige_projekt}}` | nur sichtbar, wenn im Projekt „Projektname auf der Rechnung anzeigen“ angehakt ist |
+| `{{#zeige_leistungszeitraum}}…{{/zeige_leistungszeitraum}}` | nur sichtbar, wenn ein Leistungszeitraum eingetragen ist |
 | `{{rechnungsnummer}}`, `{{rechnungsdatum}}`, `{{leistungszeitraum}}` | Rechnungsdaten |
 | `{{stunden}}`, `{{stundensatz}}`, `{{netto}}`, `{{ust_satz}}`, `{{ust_betrag}}`, `{{brutto}}` | Beträge (formatiert, z. B. `1.264,38 €`) |
 | `{{zahlungsziel}}`, `{{faellig_am}}`, `{{hinweis}}` | Zahlung |
@@ -61,6 +63,8 @@ Hinweise:
 
 - **`{{leistungen}}` muss allein in einem eigenen Absatz stehen** – dieser Absatz wird komplett durch den Editor-Inhalt ersetzt.
 - Bedingte Abschnitte sind möglich (docxtemplater-Syntax), z. B. `{{#hinweis}}…{{/hinweis}}`.
+  Stehen öffnendes und schließendes Tag in **derselben Tabellenzeile**, wird bei nicht erfüllter Bedingung die ganze Zeile entfernt
+  (so sind Projekt und Leistungszeitraum in der Basisvorlage umgesetzt).
 - Platzhalter möglichst in einem Zug tippen (nicht nachträglich teilweise formatieren), damit Word sie nicht intern zerstückelt. docxtemplater kommt zwar mit den meisten Fällen klar, eine einheitliche Formatierung pro Platzhalter ist aber am sichersten.
 - Kopf- und Fußzeile der Vorlage werden auf jeder PDF-Seite wiederholt.
 

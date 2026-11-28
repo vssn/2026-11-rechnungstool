@@ -111,6 +111,8 @@ small { color: var(--muted); font-weight: normal; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
 .grid.inner { grid-template-columns: repeat(3, 1fr); }
 .span-2 { grid-column: span 2; }
+label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; margin-top: -4px; }
+label.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 input, textarea, select {
   font: inherit; color: var(--text); padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
@@ -384,3 +386,21 @@ body.splash-open { overflow: hidden; }
   .hero-svg *, .btn.hint { animation: none !important; }
   .splash { transition: none; }
 }
+
+/* =========================================================================
+   Bestätigungsdialog
+   ========================================================================= */
+dialog.confirm { max-width: 420px; text-align: center; }
+dialog.confirm .dlg { padding: 24px 24px 20px; }
+dialog.confirm h2 { margin: 10px 0 6px; }
+dialog.confirm p { color: var(--muted); margin: 0; }
+dialog.confirm .dlg-actions { justify-content: center; gap: 10px; }
+dialog.confirm[open] { animation: rt-reveal .2s ease both; }
+.confirm-icon {
+  width: 52px; height: 52px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+dialog.confirm.is-danger .confirm-icon { background: var(--rose); color: var(--danger); }
+.confirm-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger-solid:hover { filter: brightness(1.08); }

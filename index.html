@@ -104,6 +104,7 @@
         </summary>
         <form id="form-project" class="grid" autocomplete="off">
           <label class="span-2">Projektname<input name="name" placeholder="z. B. Website-Relaunch Muster GmbH" /></label>
+          <label class="span-2 check"><input type="checkbox" name="projektAufRechnung" /> Projektname auf der Rechnung anzeigen</label>
           <label class="span-2">Auftraggeber (Name / Firma)<input name="ag.name" /></label>
           <label class="span-2">Adresszusatz<input name="ag.zusatz" placeholder="z. B. z. Hd. Frau Muster" /></label>
           <label class="span-2">Straße &amp; Nr.<input name="ag.strasse" /></label>
@@ -135,8 +136,8 @@
         <form id="form-invoice" class="grid" autocomplete="off">
           <label>Rechnungsnummer<input name="nummer" /></label>
           <label>Rechnungsdatum<input name="datum" type="date" /></label>
-          <label>Leistungszeitraum von<input name="von" type="date" /></label>
-          <label>Leistungszeitraum bis<input name="bis" type="date" /></label>
+          <label><span>Leistungszeitraum von <small>(optional)</small></span><input name="von" type="date" /></label>
+          <label><span>Leistungszeitraum bis <small>(optional)</small></span><input name="bis" type="date" /></label>
 
           <div class="span-2 editor-wrap">
             <div class="editor-head">
@@ -227,6 +228,21 @@
       </div>
 
       <div class="dlg-actions"><button class="btn primary" value="close">Schließen</button></div>
+    </form>
+  </dialog>
+
+  <!-- ============ Dialog: Bestätigung ============ -->
+  <dialog id="dlg-confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog" class="dlg">
+      <div class="confirm-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+      </div>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dlg-actions">
+        <button class="btn ghost" value="cancel" id="confirm-cancel">Abbrechen</button>
+        <button class="btn danger-solid" value="ok" id="confirm-ok">Löschen</button>
+      </div>
     </form>
   </dialog>
 

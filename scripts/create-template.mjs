@@ -67,8 +67,10 @@ const meta = new Table({
   rows: [
     metaRow('Rechnungsnummer', '{{rechnungsnummer}}'),
     metaRow('Rechnungsdatum', '{{rechnungsdatum}}'),
-    metaRow('Leistungszeitraum', '{{leistungszeitraum}}'),
-    metaRow('Projekt', '{{projekt}}'),
+    // Optionale Zeilen: Beginnen und enden die Bedingungs-Tags in derselben Tabellenzeile,
+    // entfernt docxtemplater die ganze Zeile, wenn die Bedingung nicht erfüllt ist.
+    metaRow('{{#zeige_leistungszeitraum}}Leistungszeitraum', '{{leistungszeitraum}}{{/zeige_leistungszeitraum}}'),
+    metaRow('{{#zeige_projekt}}Projekt', '{{projekt}}{{/zeige_projekt}}'),
   ],
 });
 
