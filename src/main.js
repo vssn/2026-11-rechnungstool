@@ -2,6 +2,7 @@ import './style.css';
 import * as store from './store.js';
 import { createEditor } from './editor.js';
 import { getDefaultTemplate, renderInto, buildPdf } from './render.js';
+import { heroIllustration, introStep1, introStep2 } from './illustration.js';
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -85,8 +86,10 @@ const state = {
   dirty: { contractor: false, project: false, invoice: false },
   attachments: new Map(), // invoiceId -> [{ id, file, label, url }] (nur Sitzung)
   templateOverride: null, // { name, buf } (nur Sitzung)
+  showPreview: true,
 };
 const ui = store.load('ui', {});
+state.showPreview = ui.showPreview !== false;
 state.projectId = state.projects.some((p) => p.id === ui.projectId) ? ui.projectId : state.projects[0]?.id ?? null;
 state.invoiceId = state.invoices.some((i) => i.id === ui.invoiceId && i.projectId === state.projectId) ? ui.invoiceId : null;
 
@@ -103,7 +106,7 @@ const projectInvoices = (pid) => state.invoices
   .sort((a, b) => (b.datum || '').localeCompare(a.datum || '') || (b.nummer || '').localeCompare(a.nummer || ''));
 
 function persistUi() {
-  store.save('ui', { projectId: state.projectId, invoiceId: state.invoiceId });
+  store.save('ui', { projectId: state.projectId, invoiceId: state.invoiceId, showPreview: state.showPreview });
 }
 
 function setDirty(group, val) {
@@ -178,7 +181,7 @@ function renderSidebar() {
 // ---------------------------------------------------------------------------
 // Auswahl & Formulare befüllen
 // ---------------------------------------------------------------------------
-function loadForms() {
+function loadForms({ animate = false } = {}) {
   fillForm(forms.contractor, state.contractor);
   setDirty('contractor', false);
 
@@ -195,15 +198,74 @@ function loadForms() {
   }
   setDirty('invoice', false);
 
-  $('#empty-state').hidden = !!p;
+  updateWelcome();
   // Auftragnehmer beim allerersten Start aufklappen
   if (!state.contractor.name) $('#card-contractor').open = true;
 
   renderAttachments();
   updateTotals();
   renderSidebar();
-  schedulePreview(0);
+  updatePreviewVisibility();
+  if (animate) revealForms();
 }
+
+/** Startauswahl anzeigen, solange es noch keine Abrechnung gibt. */
+function updateWelcome() {
+  const noInvoices = state.invoices.length === 0;
+  const p = currentProject();
+  $('#welcome').hidden = !noInvoices;
+  if (noInvoices) {
+    $('#welcome-title').textContent = p ? 'Fast geschafft – jetzt die erste Rechnung!' : 'Willkommen! Wie möchtest du beginnen?';
+    $('#welcome-sub').textContent = p
+      ? `Das Projekt „${p.name}“ ist angelegt. Klicke links unter „Abrechnungen“ auf „+ Neu“.`
+      : 'Es gibt noch keine Rechnung in diesem Browser.';
+    $('#btn-welcome-direct').textContent = p ? 'Erste Abrechnung jetzt anlegen' : 'Ohne Einführung direkt ein Projekt anlegen';
+  }
+  // Dezente Hinweise auf den nächsten Schritt
+  $('#btn-new-project').classList.toggle('hint', state.projects.length === 0);
+  $('#btn-new-invoice').classList.toggle('hint', !!p && projectInvoices(p.id).length === 0);
+}
+
+/** Bearbeitungsbereich nacheinander mit leichtem Versatz einblenden. */
+function revealForms() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const els = [];
+  for (const el of $$('.forms > section:not([hidden]), .forms > details:not([hidden])')) {
+    els.push(el);
+    if (el.matches('details[open]')) els.push(...el.querySelectorAll(':scope > form > *'));
+    if (el.matches('.welcome')) els.push(...el.querySelectorAll('.choice, .welcome-title, .welcome-sub'));
+  }
+  els.forEach((el, i) => {
+    el.classList.toggle('reveal', false);
+    el.style.setProperty('--i', Math.min(i, 18));
+  });
+  void document.body.offsetWidth; // Animation neu starten
+  els.forEach((el) => {
+    el.classList.add('reveal');
+    el.addEventListener('animationend', () => el.classList.toggle('reveal', false), { once: true });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Vorschau ein-/ausblenden
+// ---------------------------------------------------------------------------
+const toggleBtn = $('#btn-toggle-preview');
+function updatePreviewVisibility() {
+  const hasInvoice = !!currentInvoice();
+  const visible = hasInvoice && state.showPreview;
+  toggleBtn.hidden = !hasInvoice;
+  toggleBtn.setAttribute('aria-pressed', String(visible));
+  toggleBtn.title = visible ? 'Vorschau ausblenden' : 'Vorschau einblenden';
+  toggleBtn.classList.toggle('off', !visible);
+  $('#preview-pane').hidden = !visible;
+  $('#layout').classList.toggle('no-preview', !visible);
+  if (visible) schedulePreview(0);
+}
+toggleBtn.addEventListener('click', () => {
+  state.showPreview = !state.showPreview;
+  persistUi();
+  updatePreviewVisibility();
+});
 
 function selectProject(id) {
   if (id === state.projectId) return;
@@ -211,7 +273,7 @@ function selectProject(id) {
   state.projectId = id;
   state.invoiceId = projectInvoices(id)[0]?.id ?? null;
   persistUi();
-  loadForms();
+  loadForms({ animate: true });
 }
 
 function selectInvoice(id) {
@@ -219,7 +281,7 @@ function selectInvoice(id) {
   if (!confirmDiscard(['invoice'])) return;
   state.invoiceId = id;
   persistUi();
-  loadForms();
+  loadForms({ animate: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -282,7 +344,7 @@ for (const [group, form] of Object.entries(forms)) {
 // ---------------------------------------------------------------------------
 // Projekte & Abrechnungen anlegen / löschen
 // ---------------------------------------------------------------------------
-$('#btn-new-project').addEventListener('click', () => {
+function createProject() {
   if (!confirmDiscard(['project', 'invoice'])) return;
   const p = {
     id: store.uid(),
@@ -300,10 +362,11 @@ $('#btn-new-project').addEventListener('click', () => {
   state.projectId = p.id;
   state.invoiceId = null;
   persistUi();
-  loadForms();
   $('#card-project').open = true;
+  loadForms({ animate: true });
   forms.project.elements.name.select();
-});
+}
+$('#btn-new-project').addEventListener('click', createProject);
 
 $('#btn-delete-project').addEventListener('click', () => {
   const p = currentProject();
@@ -349,8 +412,8 @@ function newInvoice(base = null) {
   store.save('invoices', state.invoices);
   state.invoiceId = inv.id;
   persistUi();
-  loadForms();
   $('#card-invoice').open = true;
+  loadForms({ animate: true });
 }
 
 $('#btn-new-invoice').addEventListener('click', () => newInvoice());
@@ -564,6 +627,7 @@ let previewToken = 0;
 
 async function renderPreview() {
   const token = ++previewToken;
+  if ($('#preview-pane').hidden) return;
   if (!currentInvoice()) {
     previewEl.innerHTML = '<div class="preview-empty">Wähle oder erstelle eine Abrechnung, um die Vorschau zu sehen.</div>';
     previewEl.style.zoom = '';
@@ -610,7 +674,7 @@ new ResizeObserver(debounce(fitPreview, 100)).observe($('.preview-scroll'));
 // ---------------------------------------------------------------------------
 const safeName = (s) => (s || '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '');
 
-$('#btn-pdf').addEventListener('click', async () => {
+async function downloadPdf() {
   if (!currentInvoice()) { toast('Bitte zuerst eine Abrechnung auswählen.', 'error'); return; }
   const busy = $('#busy');
   busy.hidden = false;
@@ -639,7 +703,8 @@ $('#btn-pdf').addEventListener('click', async () => {
   } finally {
     busy.hidden = true;
   }
-});
+}
+$$('.js-pdf').forEach((b) => b.addEventListener('click', downloadPdf));
 
 // ---------------------------------------------------------------------------
 // Dialog: Vorlage & Backup
@@ -687,7 +752,7 @@ $('#btn-export').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 
-$('#file-import').addEventListener('change', async (e) => {
+async function importBackupFile(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
@@ -699,7 +764,9 @@ $('#file-import').addEventListener('change', async (e) => {
   } catch (err) {
     toast(`Import fehlgeschlagen: ${err.message}`, 'error');
   }
-});
+}
+$('#file-import').addEventListener('change', importBackupFile);
+$('#file-import-welcome').addEventListener('change', importBackupFile);
 
 $('#btn-wipe').addEventListener('click', () => {
   if (!confirm('Wirklich ALLE Daten (Auftragnehmer, Projekte, Abrechnungen) aus diesem Browser löschen? Das kann nicht rückgängig gemacht werden.')) return;
@@ -707,6 +774,58 @@ $('#btn-wipe').addEventListener('click', () => {
   Object.keys(state.dirty).forEach((g) => setDirty(g, false));
   location.reload();
 });
+
+// ---------------------------------------------------------------------------
+// Einführung (2 Schritte)
+// ---------------------------------------------------------------------------
+const intro = $('#dlg-intro');
+$('#intro-art-1').innerHTML = introStep1;
+$('#intro-art-2').innerHTML = introStep2;
+let introStep = 1;
+
+function showIntroStep(n) {
+  introStep = n;
+  $$('.intro-step', intro).forEach((el) => { el.hidden = Number(el.dataset.step) !== n; });
+  $$('.intro-steps .dot', intro).forEach((d, i) => d.classList.toggle('active', i === n - 1));
+  $('#intro-back').hidden = n === 1;
+  $('#intro-next').textContent = n === 1 ? 'Weiter' : (currentProject() ? 'Erste Abrechnung anlegen' : 'Erstes Projekt anlegen');
+}
+$('#btn-intro').addEventListener('click', () => { showIntroStep(1); intro.showModal(); });
+$('#intro-back').addEventListener('click', () => showIntroStep(1));
+$('#intro-skip').addEventListener('click', () => intro.close());
+$('#intro-next').addEventListener('click', () => {
+  if (introStep === 1) { showIntroStep(2); return; }
+  intro.close();
+  startFirstStep();
+});
+
+function startFirstStep() {
+  if (currentProject()) newInvoice();
+  else createProject();
+}
+$('#btn-welcome-direct').addEventListener('click', startFirstStep);
+
+// ---------------------------------------------------------------------------
+// Titelseite
+// ---------------------------------------------------------------------------
+const splash = $('#splash');
+$('#splash-art').innerHTML = heroIllustration;
+const hasData = state.projects.length > 0 || state.invoices.length > 0 || !!state.contractor.name;
+$('#btn-start').textContent = hasData ? 'Jetzt weitermachen' : 'Jetzt starten';
+document.body.classList.add('splash-open');
+
+function closeSplash() {
+  if (splash.classList.contains('hide')) return;
+  splash.classList.add('hide');
+  document.body.classList.toggle('splash-open', false);
+  const done = () => { splash.hidden = true; };
+  splash.addEventListener('transitionend', done, { once: true });
+  setTimeout(done, 700);
+  revealForms();
+  if (!$('#preview-pane').hidden) fitPreview();
+}
+$('#btn-start').addEventListener('click', closeSplash);
+$('#btn-start').focus();
 
 // ---------------------------------------------------------------------------
 // Start

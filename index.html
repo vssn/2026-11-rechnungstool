@@ -8,15 +8,31 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 </head>
 <body>
+  <!-- ============ Titelseite ============ -->
+  <div class="splash" id="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title">
+    <div class="splash-inner">
+      <div class="splash-art" id="splash-art"></div>
+      <h1 id="splash-title">Rechnungstool</h1>
+      <p class="splash-tagline">Aus deiner Word-Vorlage wird mit wenigen Klicks eine fertige Rechnung als PDF – direkt im Browser, ohne Server.</p>
+      <button type="button" class="btn primary large" id="btn-start">Jetzt starten</button>
+      <p class="splash-note">🔒 Alle Daten bleiben ausschließlich in diesem Browser.</p>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">Rechnungstool</div>
     <div class="topbar-actions">
       <span class="privacy-note" title="Alle Daten bleiben in diesem Browser (localStorage). Es wird nichts an einen Server gesendet.">🔒 Daten nur lokal im Browser</span>
+      <button type="button" class="btn ghost icon-btn" id="btn-toggle-preview" aria-pressed="true" title="Vorschau ausblenden" hidden>
+        <svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+        <span>Vorschau</span>
+      </button>
       <button type="button" class="btn ghost" id="btn-settings">Vorlage &amp; Backup</button>
     </div>
   </header>
 
-  <div class="layout">
+  <div class="layout" id="layout">
     <!-- ============ Seitenleiste: Projekte & Abrechnungen ============ -->
     <aside class="sidebar">
       <section class="side-block">
@@ -37,11 +53,25 @@
 
     <!-- ============ Formulare ============ -->
     <main class="forms">
-      <div id="empty-state" class="empty-state" hidden>
-        <h2>Willkommen</h2>
-        <p>Lege links ein <strong>Projekt</strong> (Auftraggeber) an und erstelle darin eine <strong>Abrechnung</strong>.</p>
-        <p>Deine Daten werden ausschließlich im <code>localStorage</code> dieses Browsers gespeichert.</p>
-      </div>
+      <!-- Startauswahl, solange noch keine Abrechnung existiert -->
+      <section class="welcome" id="welcome" hidden>
+        <h2 class="welcome-title" id="welcome-title">Willkommen! Wie möchtest du beginnen?</h2>
+        <p class="welcome-sub" id="welcome-sub">Es gibt noch keine Rechnung in diesem Browser.</p>
+        <div class="choice-grid">
+          <button type="button" class="choice choice-intro" id="btn-intro">
+            <span class="choice-icon" aria-hidden="true">✨</span>
+            <span class="choice-title">Einführung ansehen</span>
+            <span class="choice-text">In zwei Schritten erklärt: Projekt anlegen, Rechnung erstellen.</span>
+          </button>
+          <label class="choice choice-import">
+            <input type="file" id="file-import-welcome" accept="application/json,.json" hidden />
+            <span class="choice-icon" aria-hidden="true">📦</span>
+            <span class="choice-title">Backup importieren</span>
+            <span class="choice-text">Daten aus einer exportierten JSON-Datei übernehmen.</span>
+          </label>
+        </div>
+        <button type="button" class="btn link" id="btn-welcome-direct">Ohne Einführung direkt ein Projekt anlegen</button>
+      </section>
 
       <!-- Auftragnehmer -->
       <details class="card" id="card-contractor">
@@ -147,6 +177,7 @@
           <div class="form-actions span-2">
             <button type="button" class="btn danger ghost" id="btn-delete-invoice">Abrechnung löschen</button>
             <button type="button" class="btn ghost" id="btn-duplicate-invoice">Duplizieren</button>
+            <button type="button" class="btn ghost js-pdf">PDF herunterladen</button>
             <button type="button" class="btn primary" data-save="invoice">Abrechnung speichern</button>
           </div>
         </form>
@@ -154,12 +185,12 @@
     </main>
 
     <!-- ============ Vorschau ============ -->
-    <section class="preview-pane">
+    <section class="preview-pane" id="preview-pane">
       <div class="preview-head">
         <h2>Vorschau</h2>
         <div class="preview-actions">
           <span class="status" id="preview-status"></span>
-          <button type="button" class="btn primary" id="btn-pdf">PDF herunterladen</button>
+          <button type="button" class="btn primary js-pdf" id="btn-pdf">PDF herunterladen</button>
         </div>
       </div>
       <div class="preview-scroll">
@@ -197,6 +228,32 @@
 
       <div class="dlg-actions"><button class="btn primary" value="close">Schließen</button></div>
     </form>
+  </dialog>
+
+  <!-- ============ Dialog: Einführung ============ -->
+  <dialog id="dlg-intro" class="intro">
+    <div class="dlg">
+      <div class="intro-steps" aria-hidden="true"><span class="dot active"></span><span class="dot"></span></div>
+      <div class="intro-step" data-step="1">
+        <div class="intro-art" id="intro-art-1"></div>
+        <h2><span class="step-no">1</span> Projekt anlegen</h2>
+        <p>Ein <strong>Projekt</strong> steht für einen Auftraggeber. Klicke links unter <em>Projekte</em> auf <strong>„+ Neu“</strong>, trage Name und Adresse des Auftraggebers ein und klicke auf <strong>Projekt speichern</strong>.</p>
+        <p class="tip">Tipp: Stundensatz, USt.-Satz und Zahlungsziel legst du hier als Standard für alle Rechnungen des Projekts fest. Deine eigenen Daten trägst du einmalig unter <em>Auftragnehmer</em> ein.</p>
+      </div>
+      <div class="intro-step" data-step="2" hidden>
+        <div class="intro-art" id="intro-art-2"></div>
+        <h2><span class="step-no">2</span> Rechnung erstellen</h2>
+        <p>Wähle das Projekt aus und klicke unter <em>Abrechnungen</em> auf <strong>„+ Neu“</strong>. Rechnungsnummer und Datum werden vorgeschlagen. Beschreibe den Leistungsumfang als Text oder Tabelle und trage Stunden und Stundensatz ein.</p>
+        <p class="tip">Hänge bei Bedarf den Stundenzettel an, prüfe die Vorschau und lade die fertige Rechnung mit <strong>PDF herunterladen</strong> herunter.</p>
+      </div>
+      <div class="dlg-actions spread">
+        <button type="button" class="btn ghost" id="intro-skip">Überspringen</button>
+        <span>
+          <button type="button" class="btn ghost" id="intro-back" hidden>Zurück</button>
+          <button type="button" class="btn primary" id="intro-next">Weiter</button>
+        </span>
+      </div>
+    </div>
   </dialog>
 
   <div class="busy" id="busy" hidden><div class="busy-box"><div class="spinner"></div><span id="busy-text">PDF wird erstellt …</span></div></div>
