@@ -1,7 +1,7 @@
 import './style.css';
 import * as store from './store.js';
 import { createEditor } from './editor.js';
-import { getDefaultTemplate, renderPages, buildPdf } from './render.js';
+import { getDefaultTemplate, renderPages, renderAttachmentPreviews, buildPdf } from './render.js';
 import { heroIllustration, introStep1, introStep2 } from './illustration.js';
 
 // ---------------------------------------------------------------------------
@@ -110,6 +110,7 @@ const state = {
   attachments: new Map(), // invoiceId -> [{ id, file, label, url }] (nur Sitzung)
   templateOverride: null, // { name, buf } (nur Sitzung)
   showPreview: true,
+  view: 'hub', // 'hub' | 'contractor' | 'project' | 'invoice' | 'invoice-meta' | 'invoice-scope' | 'invoice-attachments'
 };
 const ui = store.load('ui', {});
 state.showPreview = ui.showPreview !== false;
@@ -135,7 +136,7 @@ function persistUi() {
 function setDirty(group, val) {
   state.dirty[group] = val;
   $$(`[data-dirty="${group}"]`).forEach((el) => el.classList.toggle('on', val));
-  $(`[data-save="${group}"]`)?.classList.toggle('pulse', val);
+  $$(`[data-save="${group}"], [data-save-close="${group}"]`).forEach((b) => b.classList.toggle('pulse', val));
 }
 
 function confirmDiscard(groups) {
@@ -151,7 +152,7 @@ function confirmDiscard(groups) {
 const editor = createEditor({
   element: $('#editor'),
   toolbar: $('#editor-toolbar'),
-  onChange: () => { setDirty('invoice', true); schedulePreview(); },
+  onChange: () => { setDirty('invoice', true); schedulePreview(); updateSummaries(); },
 });
 
 // ---------------------------------------------------------------------------
@@ -195,7 +196,7 @@ function renderSidebar() {
     li.querySelector('.t').textContent = inv.nummer || '(ohne Nummer)';
     const brutto = round2(toNum(inv.netto) * (1 + toNum(inv.ustSatz) / 100));
     li.querySelector('.s').textContent = `${fmtDate(inv.datum) || '–'} · ${eur.format(brutto)}`;
-    li.addEventListener('click', () => selectInvoice(inv.id));
+    li.addEventListener('click', () => openInvoice(inv.id));
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'li-more';
@@ -217,32 +218,40 @@ function renderSidebar() {
 // ---------------------------------------------------------------------------
 // Auswahl & Formulare befüllen
 // ---------------------------------------------------------------------------
-function loadForms({ animate = false } = {}) {
+const INVOICE_PANELS = ['invoice-meta', 'invoice-scope', 'invoice-attachments'];
+const INVOICE_VIEWS = ['invoice', ...INVOICE_PANELS];
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function loadForms({ animate = false, view } = {}) {
   fillForm(forms.contractor, state.contractor);
   setDirty('contractor', false);
 
   const p = currentProject();
-  $('#card-project').hidden = !p;
   if (p) fillForm(forms.project, p);
   setDirty('project', false);
 
   const inv = currentInvoice();
-  $('#card-invoice').hidden = !inv;
   if (inv) {
     fillForm(forms.invoice, inv);
     editor.setHTML(inv.scopeHtml || '');
   }
   setDirty('invoice', false);
 
-  updateWelcome();
-  // Auftragnehmer beim allerersten Start aufklappen
-  if (!state.contractor.name) $('#card-contractor').open = true;
+  // Übersicht: nur zeigen, was es gibt
+  $('#tile-project').hidden = !p;
+  $('#hub-invoices').hidden = !p;
 
+  if (view) state.view = view;
+  if (INVOICE_VIEWS.includes(state.view) && !inv) state.view = 'hub';
+  if (state.view === 'project' && !p) state.view = 'hub';
+
+  updateWelcome();
   renderAttachments();
   updateTotals();
   renderSidebar();
+  updateSummaries();
   updatePreviewVisibility();
-  if (animate) revealForms();
+  showView(state.view, { animate });
 }
 
 /** Startauswahl anzeigen, solange es noch keine Abrechnung gibt. */
@@ -262,15 +271,13 @@ function updateWelcome() {
   $('#btn-new-invoice').classList.toggle('hint', !!p && projectInvoices(p.id).length === 0);
 }
 
-/** Bearbeitungsbereich nacheinander mit leichtem Versatz einblenden. */
-function revealForms() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const els = [];
-  for (const el of $$('.forms > section:not([hidden]), .forms > details:not([hidden])')) {
-    els.push(el);
-    if (el.matches('details[open]')) els.push(...el.querySelectorAll(':scope > form > *'));
-    if (el.matches('.welcome')) els.push(...el.querySelectorAll('.choice, .welcome-title, .welcome-sub'));
-  }
+/** Inhalte einer Ansicht nacheinander mit leichtem Versatz einblenden. */
+function revealView(view = $(`.view[data-view="${state.view}"]`)) {
+  if (!view || reducedMotion()) return;
+  const els = view.dataset.view === 'hub'
+    ? [...view.querySelectorAll(':scope > section:not([hidden])')]
+      .flatMap((sec) => [sec, ...sec.querySelectorAll('.tile, .choice')])
+    : [view.querySelector('.panel-head'), ...view.querySelectorAll('.panel-body > *:not(.tile-grid), .panel-body > .tile-grid > .tile')].filter(Boolean);
   els.forEach((el, i) => {
     el.classList.toggle('reveal', false);
     el.style.setProperty('--i', Math.min(i, 18));
@@ -280,6 +287,178 @@ function revealForms() {
     el.classList.add('reveal');
     el.addEventListener('animationend', () => el.classList.toggle('reveal', false), { once: true });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Ansichten: Übersicht (Kacheln) und Unteransichten (Panels)
+// ---------------------------------------------------------------------------
+// Zuletzt geöffnete Unteransicht je Elternansicht – für den Fokus beim Zurückgehen
+const lastOpened = {};
+const parentOf = (name) => $(`.view[data-view="${name}"]`)?.dataset.parent || 'hub';
+
+function showView(name, { dir = 'forward', animate = true } = {}) {
+  const target = $(`.view[data-view="${name}"]`) || $('.view[data-view="hub"]');
+  state.view = target.dataset.view;
+  $$('.view').forEach((v) => { v.hidden = v !== target; });
+  $('.forms').scrollTop = 0;
+  if (state.view === 'hub') updateSummaries();
+  if (animate && !reducedMotion()) {
+    target.classList.remove('enter-forward', 'enter-back');
+    void target.offsetWidth;
+    target.classList.add(dir === 'back' ? 'enter-back' : 'enter-forward');
+    revealView(target);
+  }
+}
+
+function openView(name) {
+  lastOpened[parentOf(name)] = name;
+  showView(name);
+  const heading = $(`.view[data-view="${name}"] .panel-titles h2`);
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+}
+
+/** Eine Ebene zurück: Panel → Abrechnung → Übersicht. */
+function goBack() {
+  const parent = parentOf(state.view);
+  const from = state.view;
+  showView(parent, { dir: 'back' });
+  const tile = parent === 'hub' && from === 'invoice'
+    ? $(`.tile[data-invoice-id="${state.invoiceId}"]`)
+    : $(`.view[data-view="${parent}"] .tile[data-open="${lastOpened[parent] || from}"]`);
+  tile?.focus({ preventScroll: true });
+}
+
+/** Abrechnung auswählen und öffnen. Aus einem Abrechnungs-Panel heraus bleibt man im gleichen Panel. */
+function openInvoice(id) {
+  const stayInPanel = INVOICE_PANELS.includes(state.view);
+  if (!selectInvoice(id)) return;
+  if (!stayInPanel && state.view !== 'invoice') openView('invoice');
+}
+
+document.addEventListener('click', (e) => {
+  const inv = e.target.closest('[data-invoice-id]');
+  if (inv) { openInvoice(inv.dataset.invoiceId); return; }
+  const open = e.target.closest('[data-open]');
+  if (open) { openView(open.dataset.open); return; }
+  if (e.target.closest('[data-back]')) { goBack(); return; }
+  const sc = e.target.closest('[data-save-close]');
+  if (sc && saveGroup(sc.dataset.saveClose)) goBack();
+});
+
+document.addEventListener('animationend', (e) => {
+  if (e.target.classList?.contains('view')) e.target.classList.remove('enter-forward', 'enter-back');
+});
+
+// Esc in einer Unteransicht führt zurück zur Übersicht
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || state.view === 'hub') return;
+  if (document.querySelector('dialog[open]') || !invoiceMenu.hidden) return;
+  if (e.target.closest?.('.tiptap')) return;
+  goBack();
+});
+
+/** Kurzinfos auf den Kacheln der Übersicht – aus den aktuellen (auch ungespeicherten) Eingaben. */
+function setSummary(key, lines, warn = false) {
+  const el = $(`[data-summary="${key}"]`);
+  if (!el) return;
+  el.replaceChildren(...lines.filter(Boolean).map((t) => {
+    const span = document.createElement('span');
+    span.textContent = t;
+    return span;
+  }));
+  el.classList.toggle('warn', warn);
+}
+
+/** Eine Kachel pro Abrechnung des Projekts (die geöffnete mit den aktuellen Eingaben) + „Neue Abrechnung“. */
+function renderInvoiceTiles() {
+  const box = $('#invoice-tiles');
+  if (!box) return;
+  const p = currentProject();
+  if (!p) { box.replaceChildren(); return; }
+  const tiles = projectInvoices(p.id).map((stored) => {
+    const i = stored.id === state.invoiceId ? { ...stored, ...readForm(forms.invoice) } : stored;
+    const a = amounts(i);
+    const atts = state.attachments.get(stored.id)?.length || 0;
+    const zr = zeitraumText(i);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `tile tile-invoice${stored.id === state.invoiceId ? ' current' : ''}`;
+    b.dataset.invoiceId = stored.id;
+    b.innerHTML = `<span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/></svg></span>
+      <span class="tile-main"><span class="tile-title"><span class="t"></span></span><span class="tile-summary"></span></span>
+      <span class="tile-chev" aria-hidden="true">›</span>`;
+    b.querySelector('.t').textContent = i.nummer || '(ohne Nummer)';
+    if (stored.id === state.invoiceId) {
+      const dot = document.createElement('span');
+      dot.className = `dirty-dot${state.dirty.invoice ? ' on' : ''}`;
+      dot.dataset.dirty = 'invoice';
+      dot.title = 'Ungespeicherte Änderungen';
+      b.querySelector('.tile-title').append(dot);
+    }
+    const lines = [`${eur.format(a.brutto)} brutto`, `Datum ${fmtDate(i.datum) || '–'}`,
+      zr ? `Zeitraum ${zr}` : (atts ? `${atts} ${atts === 1 ? 'Anlage' : 'Anlagen'}` : '')];
+    b.querySelector('.tile-summary').replaceChildren(...lines.filter(Boolean).map((t) => {
+      const span = document.createElement('span');
+      span.textContent = t;
+      return span;
+    }));
+    return b;
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tile tile-new';
+  add.id = 'btn-hub-new-invoice';
+  add.innerHTML = `<span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+    <span class="tile-main"><span class="tile-title">Neue Abrechnung</span><span class="tile-summary"><span></span></span></span>`;
+  add.querySelector('.tile-summary span').textContent = tiles.length ? 'Weitere Abrechnung für dieses Projekt anlegen' : 'Für dieses Projekt gibt es noch keine Abrechnung.';
+  add.addEventListener('click', () => newInvoice());
+  box.replaceChildren(...tiles, add);
+}
+
+const zeitraumText = (i) => (i.von && i.bis && i.von !== i.bis
+  ? `${fmtDate(i.von)} – ${fmtDate(i.bis)}`
+  : fmtDate(i.von || i.bis));
+
+function updateSummaries() {
+  const c = readForm(forms.contractor);
+  const cityLine = (o) => [o?.strasse, [o?.plz, o?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  setSummary('contractor', c.name
+    ? [c.name, cityLine(c), c.iban ? `IBAN ${c.iban}` : 'Bankverbindung fehlt noch']
+    : ['Noch nicht ausgefüllt', 'Deine Adresse und Bankverbindung für alle Rechnungen'], !c.name || !c.iban);
+
+  const p = currentProject();
+  if (p) {
+    const f = readForm(forms.project);
+    setSummary('project', [f.name || '(ohne Namen)', f.ag?.name || 'Auftraggeber fehlt noch', cityLine(f.ag)], !f.ag?.name);
+  }
+
+  renderInvoiceTiles();
+  const inv = currentInvoice();
+  if (!inv) return;
+  const i = readForm(forms.invoice);
+  const a = amounts(i);
+  $$('[data-inv-no]').forEach((el) => { el.textContent = i.nummer || '(ohne Nummer)'; });
+  $$('[data-inv-project]').forEach((el) => {
+    el.textContent = [p?.name, p ? readForm(forms.project).ag?.name : ''].filter(Boolean).join(' · ');
+  });
+  $$('[data-inv-sub]').forEach((el) => {
+    el.textContent = `Abrechnung ${i.nummer || '(ohne Nummer)'}${p?.name ? ` · ${p.name}` : ''}`;
+  });
+  const zr = zeitraumText(i);
+  setSummary('invoice-meta', [`Nr. ${i.nummer || '–'}`, `Datum ${fmtDate(i.datum) || '–'}`, zr ? `Zeitraum ${zr}` : 'Ohne Leistungszeitraum']);
+  const scopeEmpty = !editor.getHTML();
+  setSummary('invoice-scope', [
+    `${eur.format(a.brutto)} brutto`,
+    i.stunden ? `${num.format(i.stunden)} Std. × ${eur.format(toNum(i.stundensatz))}` : `${eur.format(a.netto)} netto`,
+    scopeEmpty ? 'Leistungsumfang noch leer' : 'Leistungsumfang erfasst',
+  ], scopeEmpty || a.netto === 0);
+  const atts = currentAttachments();
+  setSummary('invoice-attachments', atts.length
+    ? [`${atts.length} ${atts.length === 1 ? 'Anlage' : 'Anlagen'}`, ...atts.slice(0, 2).map((x) => x.label || x.file.name)]
+    : ['Keine Anlagen', 'z. B. Arbeitsnachweis hinzufügen']);
 }
 
 // ---------------------------------------------------------------------------
@@ -316,7 +495,7 @@ function selectProject(id) {
   state.projectId = id;
   state.invoiceId = projectInvoices(id)[0]?.id ?? null;
   persistUi();
-  loadForms({ animate: true });
+  loadForms({ animate: true, view: 'hub' });
 }
 
 function selectInvoice(id) {
@@ -338,22 +517,24 @@ function saveGroup(group, { quiet = false } = {}) {
     ok = store.save('contractor', state.contractor);
   } else if (group === 'project') {
     const p = currentProject();
-    if (!p) return;
+    if (!p) return false;
     Object.assign(p, readForm(forms.project), { updatedAt: new Date().toISOString() });
     ok = store.save('projects', state.projects);
   } else if (group === 'invoice') {
     const inv = currentInvoice();
-    if (!inv) return;
+    if (!inv) return false;
     Object.assign(inv, readForm(forms.invoice), { scopeHtml: editor.getHTML(), updatedAt: new Date().toISOString() });
     ok = store.save('invoices', state.invoices);
   }
   if (!ok) {
     toast('Speichern fehlgeschlagen – localStorage voll oder blockiert.', 'error');
-    return;
+    return false;
   }
   setDirty(group, false);
   renderSidebar();
+  updateSummaries();
   if (!quiet) toast('Gespeichert');
+  return true;
 }
 
 $$('[data-save]').forEach((btn) => btn.addEventListener('click', () => saveGroup(btn.dataset.save)));
@@ -374,16 +555,18 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
-// Eingaben beobachten
-for (const [group, form] of Object.entries(forms)) {
-  form.addEventListener('input', (e) => {
-    setDirty(group, true);
-    if (group === 'invoice' && ['stunden', 'stundensatz'].includes(e.target.name)) autoNetto();
-    if (group === 'invoice') updateTotals();
-    schedulePreview();
-  });
-  form.addEventListener('submit', (e) => e.preventDefault());
-}
+// Eingaben beobachten – über das form-Attribut können Felder auch außerhalb ihres <form> liegen
+const groupOfForm = (f) => Object.keys(forms).find((g) => forms[g] === f);
+document.addEventListener('input', (e) => {
+  const group = e.target.form && groupOfForm(e.target.form);
+  if (!group) return;
+  setDirty(group, true);
+  if (group === 'invoice' && ['stunden', 'stundensatz'].includes(e.target.name)) autoNetto();
+  if (group === 'invoice') updateTotals();
+  updateSummaries();
+  schedulePreview();
+});
+Object.values(forms).forEach((f) => f.addEventListener('submit', (e) => e.preventDefault()));
 
 // ---------------------------------------------------------------------------
 // Projekte & Abrechnungen anlegen / löschen
@@ -407,8 +590,8 @@ function createProject() {
   state.projectId = p.id;
   state.invoiceId = null;
   persistUi();
-  $('#card-project').open = true;
-  loadForms({ animate: true });
+  lastOpened.hub = 'project';
+  loadForms({ animate: true, view: 'project' });
   forms.project.elements.name.select();
 }
 $('#btn-new-project').addEventListener('click', createProject);
@@ -433,7 +616,7 @@ $('#btn-delete-project').addEventListener('click', async () => {
   setDirty('project', false);
   setDirty('invoice', false);
   persistUi();
-  loadForms({ animate: true });
+  loadForms({ animate: true, view: 'hub' });
   toast(`Projekt „${p.name || 'ohne Namen'}“ gelöscht`);
 });
 
@@ -464,8 +647,8 @@ function newInvoice(base = null) {
   store.save('invoices', state.invoices);
   state.invoiceId = inv.id;
   persistUi();
-  $('#card-invoice').open = true;
-  loadForms({ animate: true });
+  lastOpened.invoice = 'invoice-meta';
+  loadForms({ animate: true, view: base ? 'invoice' : 'invoice-meta' });
 }
 
 $('#btn-new-invoice').addEventListener('click', () => newInvoice());
@@ -504,7 +687,7 @@ async function deleteInvoice(id = state.invoiceId) {
     state.invoiceId = projectInvoices(state.projectId)[0]?.id ?? null;
     setDirty('invoice', false);
     persistUi();
-    loadForms({ animate: true });
+    loadForms({ animate: true, view: 'hub' });
   } else {
     // Eine andere Abrechnung wurde gelöscht – geöffnete Eingaben bleiben unberührt
     renderSidebar();
@@ -650,64 +833,211 @@ function currentAttachments() {
   return state.attachments.get(state.invoiceId);
 }
 
-function addFiles(files) {
-  const list = currentAttachments();
-  for (const file of files) {
-    if (!(file.type === 'application/pdf' || file.type.startsWith('image/'))) {
-      toast(`„${file.name}“ ist weder PDF noch Bild.`, 'error');
-      continue;
-    }
-    list.push({
-      id: store.uid(),
-      file,
-      label: 'Stundenzettel',
-      url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
-    });
+const DEFAULT_ATTACHMENT_LABEL = 'Arbeitsnachweis';
+const isAllowedFile = (f) => f.type === 'application/pdf' || f.type.startsWith('image/');
+const fileSize = (bytes) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+function makeAttachment(file) {
+  const isPdf = file.type === 'application/pdf';
+  return {
+    id: store.uid(),
+    file,
+    label: DEFAULT_ATTACHMENT_LABEL,
+    kind: isPdf ? 'pdf' : 'image',
+    url: isPdf ? null : URL.createObjectURL(file),
+    pages: isPdf ? null : 1,
+  };
+}
+
+async function countPdfPages(att) {
+  if (att.kind !== 'pdf') return;
+  try {
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.load(await att.file.arrayBuffer(), { ignoreEncryption: true });
+    att.pages = doc.getPageCount();
+  } catch {
+    att.pages = null;
   }
-  renderAttachments();
+}
+
+const attachmentsChanged = debounce(() => { schedulePreview(); updateSummaries(); }, 250);
+
+function attachmentMeta(att) {
+  const parts = [att.file.name, fileSize(att.file.size)];
+  if (att.kind === 'pdf') parts.push(att.pages ? `${att.pages} ${att.pages === 1 ? 'Seite' : 'Seiten'}` : 'PDF');
+  return parts.join(' · ');
+}
+
+function thumbFor(att) {
+  const t = document.createElement('span');
+  t.className = `thumb ${att.kind}`;
+  if (att.url) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = att.url;
+    t.append(img);
+  } else {
+    t.textContent = 'PDF';
+  }
+  return t;
 }
 
 function renderAttachments() {
   const ul = $('#attachment-list');
   ul.replaceChildren();
-  for (const att of currentAttachments()) {
+  currentAttachments().forEach((att, idx, list) => {
     const li = document.createElement('li');
-    li.innerHTML = `
-      <span class="thumb">${att.url ? '<img alt="" />' : 'PDF'}</span>
-      <span class="meta"><span class="name"></span><input class="label-input" title="Beschriftung auf der Anlagenseite (nur Bilder)" /></span>
-      <button type="button" class="btn small ghost" data-act="up" title="Nach oben">↑</button>
-      <button type="button" class="btn small ghost danger" data-act="del" title="Entfernen">✕</button>`;
-    if (att.url) li.querySelector('img').src = att.url;
-    li.querySelector('.name').textContent = `${att.file.name} (${Math.round(att.file.size / 1024)} KB)`;
-    const inp = li.querySelector('.label-input');
+    li.className = 'att-item';
+    li.append(thumbFor(att));
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.innerHTML = '<label class="att-label"><span>Bezeichnung</span><input class="label-input" /></label><span class="name"></span>';
+    const inp = meta.querySelector('input');
     inp.value = att.label;
-    inp.hidden = !att.url;
-    inp.addEventListener('input', () => { att.label = inp.value; });
-    li.querySelector('[data-act="del"]').addEventListener('click', () => {
-      const list = currentAttachments();
+    inp.addEventListener('input', () => { att.label = inp.value; attachmentsChanged(); });
+    meta.querySelector('.name').textContent = attachmentMeta(att);
+    li.append(meta);
+    const up = document.createElement('button');
+    up.type = 'button';
+    up.className = 'btn small ghost';
+    up.title = 'Nach oben';
+    up.setAttribute('aria-label', `${att.label} nach oben verschieben`);
+    up.textContent = '↑';
+    up.disabled = idx === 0;
+    up.addEventListener('click', () => {
+      [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+      renderAttachments();
+      attachmentsChanged();
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn small ghost danger';
+    del.title = 'Entfernen';
+    del.setAttribute('aria-label', `${att.label} entfernen`);
+    del.textContent = '✕';
+    del.addEventListener('click', () => {
       list.splice(list.indexOf(att), 1);
       if (att.url) URL.revokeObjectURL(att.url);
       renderAttachments();
+      attachmentsChanged();
     });
-    li.querySelector('[data-act="up"]').addEventListener('click', () => {
-      const list = currentAttachments();
-      const i = list.indexOf(att);
-      if (i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
-      renderAttachments();
-    });
+    li.append(up, del);
     ul.append(li);
+  });
+}
+
+// ---- Dialog „Anlage hinzufügen“ (Schritt 1: Datei, Schritt 2: Bezeichnung) ----
+const uploadDlg = $('#dlg-upload');
+let pendingUploads = [];
+
+function showUploadStep(n) {
+  $$('.upload-step', uploadDlg).forEach((el) => { el.hidden = Number(el.dataset.step) !== n; });
+  $$('.intro-steps .dot', uploadDlg).forEach((d, i) => d.classList.toggle('active', i === n - 1));
+  $('#upload-back').hidden = n === 1;
+  $('#upload-ok').hidden = n === 1;
+  if (n === 2) {
+    const first = $('#upload-items input');
+    first?.focus();
+    first?.select();
   }
 }
 
-const dz = $('#dropzone');
-$('#file-attachments').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
-dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
-dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-dz.addEventListener('drop', (e) => {
+function discardPending() {
+  pendingUploads.forEach((a) => a.url && URL.revokeObjectURL(a.url));
+  pendingUploads = [];
+}
+
+function openUpload(files) {
+  if (!currentInvoice()) return;
+  discardPending();
+  $('#upload-items').replaceChildren();
+  showUploadStep(1);
+  uploadDlg.showModal();
+  if (files?.length) addPending(files);
+}
+
+function addPending(files) {
+  const all = [...files];
+  const ok = all.filter(isAllowedFile);
+  if (ok.length < all.length) toast('Nur PDF- und Bilddateien können angehängt werden.', 'error');
+  if (!ok.length) return;
+  pendingUploads.push(...ok.map(makeAttachment));
+  renderPending();
+  showUploadStep(2);
+}
+
+function renderPending() {
+  const ul = $('#upload-items');
+  ul.replaceChildren(...pendingUploads.map((att) => {
+    const li = document.createElement('li');
+    li.className = 'att-item';
+    li.append(thumbFor(att));
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.innerHTML = '<label class="att-label"><span>Bezeichnung</span><input class="label-input" /></label><span class="name"></span>';
+    const inp = meta.querySelector('input');
+    inp.value = att.label;
+    inp.addEventListener('input', () => { att.label = inp.value; });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmUpload(); } });
+    meta.querySelector('.name').textContent = attachmentMeta(att);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn small ghost danger';
+    del.textContent = '✕';
+    del.title = 'Nicht hinzufügen';
+    del.addEventListener('click', () => {
+      pendingUploads.splice(pendingUploads.indexOf(att), 1);
+      if (att.url) URL.revokeObjectURL(att.url);
+      if (pendingUploads.length) renderPending();
+      else showUploadStep(1);
+    });
+    li.append(meta, del);
+    return li;
+  }));
+}
+
+function confirmUpload() {
+  if (!pendingUploads.length) return;
+  const added = pendingUploads;
+  pendingUploads = [];
+  added.forEach((a) => { a.label = a.label.trim() || DEFAULT_ATTACHMENT_LABEL; });
+  currentAttachments().push(...added);
+  uploadDlg.close();
+  renderAttachments();
+  attachmentsChanged();
+  toast(added.length === 1 ? `Anlage „${added[0].label}“ hinzugefügt` : `${added.length} Anlagen hinzugefügt`);
+  // Seitenzahl der PDFs nachladen und anzeigen
+  Promise.all(added.map(countPdfPages)).then(() => { renderAttachments(); attachmentsChanged(); });
+}
+
+$('#btn-add-attachment').addEventListener('click', () => openUpload());
+$('#upload-input').addEventListener('change', (e) => { addPending(e.target.files); e.target.value = ''; });
+$('#upload-ok').addEventListener('click', confirmUpload);
+$('#upload-back').addEventListener('click', () => showUploadStep(1));
+$('#upload-cancel').addEventListener('click', () => uploadDlg.close());
+uploadDlg.addEventListener('close', discardPending);
+
+const uploadDrop = $('#upload-drop');
+uploadDrop.addEventListener('dragover', (e) => { e.preventDefault(); uploadDrop.classList.add('over'); });
+uploadDrop.addEventListener('dragleave', () => uploadDrop.classList.remove('over'));
+uploadDrop.addEventListener('drop', (e) => {
   e.preventDefault();
-  dz.classList.remove('over');
-  addFiles(e.dataTransfer.files);
+  uploadDrop.classList.remove('over');
+  addPending(e.dataTransfer.files);
 });
+
+// Dateien direkt auf die Anlagen-Ansicht ziehen → Dialog öffnet gleich bei Schritt 2
+const attachBody = $('#attach-body');
+attachBody.addEventListener('dragover', (e) => { e.preventDefault(); attachBody.classList.add('over'); });
+attachBody.addEventListener('dragleave', (e) => { if (!attachBody.contains(e.relatedTarget)) attachBody.classList.remove('over'); });
+attachBody.addEventListener('drop', (e) => {
+  e.preventDefault();
+  attachBody.classList.remove('over');
+  if (e.dataTransfer.files.length) openUpload(e.dataTransfer.files);
+});
+// Versehentlich daneben fallen gelassene Dateien nicht im Browser öffnen
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 // ---------------------------------------------------------------------------
 // Daten für die Vorlage
@@ -812,12 +1142,20 @@ async function renderPreview() {
     if (token !== previewToken) return;
     // Jede A4-Seite mit Seitenangabe darunter anzeigen
     const styleHost = tmp.firstElementChild;
-    const sheets = pages.map((page, i) => {
+    const attPages = await renderAttachmentPreviews(currentAttachments());
+    if (token !== previewToken) return;
+    const all = [...pages.map((page) => ({ page })), ...attPages];
+    const total = all.reduce((n, x) => n + (x.count || 1), 0);
+    let no = 0;
+    const sheets = all.map(({ page, count = 1, note }) => {
       const sheet = document.createElement('div');
       sheet.className = 'rt-sheet';
       const label = document.createElement('div');
       label.className = 'rt-page-label';
-      label.textContent = `Seite ${i + 1} von ${pages.length}`;
+      const from = no + 1;
+      no += count;
+      label.textContent = count > 1 ? `Seiten ${from}–${no} von ${total}` : `Seite ${from} von ${total}`;
+      if (note) label.textContent += ` · ${note}`;
       sheet.append(page, label);
       return sheet;
     });
@@ -826,10 +1164,11 @@ async function renderPreview() {
     previewEl.replaceChildren(styleHost, ...sheets);
     fitPreview();
     scroller.scrollTop = scrollTop;
-    const parts = [`${pages.length} ${pages.length === 1 ? 'Seite' : 'Seiten'}`];
+    const parts = [`${total} ${total === 1 ? 'Seite' : 'Seiten'}`];
     if (state.templateOverride) parts.push(`Vorlage: ${state.templateOverride.name}`);
     statusEl.textContent = parts.join(' · ');
     statusEl.classList.toggle('multi', pages.length > 1);
+    statusEl.title = pages.length > 1 ? `Die Rechnung selbst umfasst ${pages.length} Seiten.` : '';
   } catch (e) {
     if (token !== previewToken) return;
     console.error(e);
@@ -1013,7 +1352,7 @@ function closeSplash() {
   const done = () => { splash.hidden = true; };
   splash.addEventListener('transitionend', done, { once: true });
   setTimeout(done, 700);
-  revealForms();
+  revealView();
   if (isPreviewVisible()) fitPreview();
 }
 $('#btn-start').addEventListener('click', closeSplash);

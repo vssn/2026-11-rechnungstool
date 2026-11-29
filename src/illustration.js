@@ -223,7 +223,7 @@ export const introStep2 = `
   <rect x="134" y="98" width="42" height="12" rx="3" fill="#f2faf6" stroke="#cdeadb"/>
   <rect x="182" y="98" width="42" height="12" rx="3" fill="#f2faf6" stroke="#cdeadb"/>
   <rect x="134" y="118" width="90" height="16" rx="4" fill="#fff" stroke="#bfe0cf" stroke-dasharray="3 3"/>
-  <text x="179" y="129" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" fill="#6aa58a">Stundenzettel</text>
+  <text x="179" y="129" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8" fill="#6aa58a">Arbeitsnachweis</text>
   <path d="M240 85 h14" stroke="#b9a8ec" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="2 5"/>
   <g transform="translate(258 44)">
     <rect width="48" height="64" rx="5" fill="#fffdf7" stroke="#e7d9c4" stroke-width="1.5"/>

@@ -9,7 +9,8 @@ Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf
 - **Projekte** = Auftraggeber inkl. Adresse, Anrede und Standardwerten (Stundensatz, USt., Zahlungsziel).
 - **Abrechnungen** innerhalb eines Projekts: Rechnungsnummer (automatisch vorgeschlagen, `JJJJ-NNN`), Datum, Leistungszeitraum, Beträge, Hinweis.
 - **Leistungsumfang** im WYSIWYG-Editor (TipTap) als Freitext, Liste und/oder Tabelle. Kann als Projektvorlage gespeichert und wieder geladen werden.
-- **Anlagen** (Stundenzettel als PDF oder Bild) werden ans Ende der PDF angehängt. Bilder bekommen eine eigene A4-Seite (bei Querformat quer), PDF-Seiten werden 1:1 übernommen. Anlagen werden **nicht** gespeichert.
+- **Anlagen** (z. B. Arbeitsnachweis als PDF oder Bild) werden über einen zweistufigen Dialog hinzugefügt (Datei per Drag & Drop, dann Bezeichnung). Jede Bild- oder PDF-Seite wird mit Rand und Beschriftung („Anlage 1: Arbeitsnachweis“) auf ein eigenes A4-Blatt gesetzt (bei Querformat quer). Anlagen werden **nicht** gespeichert.
+- **Übersicht mit Kacheln**: Auftragnehmer, Projekt & Auftraggeber und je eine Kachel pro Abrechnung. Eine geöffnete Abrechnung enthält die Bereiche Rechnungsdaten, Leistungen & Beträge und Anlagen – jeweils eine eigene Ansicht mit „Zurück“, „Speichern“ und „Speichern & schließen“.
 - **Gruppenweises Speichern**: Auftragnehmer, Projekt und Abrechnung haben jeweils einen eigenen Speichern-Button (orangener Punkt = ungespeichert). `Cmd/Strg + S` speichert alles.
 - **Live-Vorschau** der befüllten Word-Vorlage.
 - **Backup** als JSON exportieren/importieren (Dialog „Vorlage & Backup“).

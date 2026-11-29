@@ -248,37 +248,152 @@ async function imageForPdf(file) {
 /** Text auf Zeichen reduzieren, die die PDF-Standardschrift (WinAnsi) darstellen kann. */
 const winAnsi = (s) => s.replace(/[^\x20-\x7E\xA0-\xFF–—„“”‚‘’€…]/g, '?');
 
+// ---------------------------------------------------------------------------
+// Anlagen: jede Seite (PDF-Seite oder Bild) wird mit Rand auf ein A4-Blatt gesetzt
+// ---------------------------------------------------------------------------
+const ATT_MARGIN_MM = 12; // Rand rundum
+const ATT_CAPTION_MM = 8; // Platz für die Beschriftung oben
+const A4_MM = [210, 297];
+
+const attachmentCaption = (att, n, page, pages) => {
+  const base = `Anlage ${n}: ${att.label || att.file.name}`;
+  return pages > 1 ? `${base} (Seite ${page} von ${pages})` : base;
+};
+
+/** Inhaltsbereich und eingepasste Größe in beliebiger Einheit (Seite W×H, Inhalt w×h). */
+function fitOnSheet(W, H, w, h, unitPerMm) {
+  const m = ATT_MARGIN_MM * unitPerMm;
+  const cap = ATT_CAPTION_MM * unitPerMm;
+  const box = { x: m, y: m + cap, w: W - 2 * m, h: H - 2 * m - cap }; // y von oben
+  const s = Math.min(box.w / w, box.h / h);
+  const dw = w * s;
+  const dh = h * s;
+  return { m, cap, s, dw, dh, x: box.x + (box.w - dw) / 2, y: box.y + (box.h - dh) / 2 };
+}
+
 async function appendAttachments(pdfBytes, attachments) {
   if (!attachments.length) return pdfBytes;
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
+  const PT = 72 / 25.4; // pt pro mm
   const out = await PDFDocument.load(pdfBytes);
   const font = await out.embedFont(StandardFonts.Helvetica);
-  for (const att of attachments) {
+  const frameColor = rgb(0.78, 0.78, 0.8);
+
+  const newSheet = (landscape) => {
+    const [W, H] = landscape ? [A4_MM[1] * PT, A4_MM[0] * PT] : [A4_MM[0] * PT, A4_MM[1] * PT];
+    return { page: out.addPage([W, H]), W, H };
+  };
+  const caption = (page, H, text) => page.drawText(winAnsi(text), {
+    x: ATT_MARGIN_MM * PT, y: H - ATT_MARGIN_MM * PT - 9, size: 9.5, font, color: rgb(0.35, 0.35, 0.38),
+  });
+
+  for (const [idx, att] of attachments.entries()) {
+    const n = idx + 1;
     const file = att.file;
     if (file.type === 'application/pdf') {
-      const src = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
-      const pages = await out.copyPages(src, src.getPageIndices());
-      pages.forEach((p) => out.addPage(p));
+      let src;
+      try {
+        src = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+      } catch {
+        throw new Error(`Die Anlage „${att.label || file.name}“ konnte nicht gelesen werden.`);
+      }
+      const srcPages = src.getPages();
+      let embedded;
+      try {
+        embedded = await out.embedPages(srcPages);
+      } catch {
+        // z. B. verschlüsselte PDFs: Seiten unverändert übernehmen
+        const copied = await out.copyPages(src, src.getPageIndices());
+        copied.forEach((pg) => out.addPage(pg));
+        continue;
+      }
+      srcPages.forEach((sp, i) => {
+        const e = embedded[i];
+        const rot = (((sp.getRotation().angle || 0) % 360) + 360) % 360;
+        const [vw, vh] = rot % 180 ? [e.height, e.width] : [e.width, e.height];
+        const { page, W, H } = newSheet(vw > vh);
+        const f = fitOnSheet(W, H, vw, vh, PT);
+        const left = f.x;
+        const bottom = H - f.y - f.dh; // pdf-lib zählt von unten
+        const w = e.width * f.s;
+        const h = e.height * f.s;
+        let x = left;
+        let y = bottom;
+        let r = 0;
+        if (rot === 90) { r = -90; y = bottom + f.dh; }
+        if (rot === 180) { r = 180; x = left + f.dw; y = bottom + f.dh; }
+        if (rot === 270) { r = 90; x = left + f.dw; }
+        page.drawPage(e, { x, y, width: w, height: h, rotate: degrees(r) });
+        page.drawRectangle({ x: left, y: bottom, width: f.dw, height: f.dh, borderColor: frameColor, borderWidth: 0.6 });
+        caption(page, H, attachmentCaption(att, n, i + 1, srcPages.length));
+      });
       continue;
     }
     const { bytes, kind } = await imageForPdf(file);
     const img = kind === 'png' ? await out.embedPng(bytes) : await out.embedJpg(bytes);
-    const landscape = img.width > img.height;
-    const [W, H] = landscape ? [841.89, 595.28] : [595.28, 841.89];
-    const page = out.addPage([W, H]);
-    const margin = 36;
-    const captionH = 22;
-    page.drawText(winAnsi(`Anlage: ${att.label || file.name}`), {
-      x: margin, y: H - margin - 10, size: 10, font, color: rgb(0.3, 0.3, 0.3),
-    });
-    const maxW = W - 2 * margin;
-    const maxH = H - 2 * margin - captionH;
-    const s = Math.min(maxW / img.width, maxH / img.height);
-    const w = img.width * s;
-    const h = img.height * s;
-    page.drawImage(img, { x: (W - w) / 2, y: margin + (maxH - h), width: w, height: h });
+    const { page, W, H } = newSheet(img.width > img.height);
+    const f = fitOnSheet(W, H, img.width, img.height, PT);
+    const bottom = H - f.y - f.dh;
+    page.drawImage(img, { x: f.x, y: bottom, width: f.dw, height: f.dh });
+    page.drawRectangle({ x: f.x, y: bottom, width: f.dw, height: f.dh, borderColor: frameColor, borderWidth: 0.6 });
+    caption(page, H, attachmentCaption(att, n, 1, 1));
   }
   return out.save();
+}
+
+/**
+ * Vorschau der Anlagen als A4-Seiten im selben Layout wie im PDF.
+ * Bilder werden echt angezeigt, PDFs als Platzhalter (ihr Inhalt erscheint im PDF).
+ * Liefert [{ page, count, note }].
+ */
+export async function renderAttachmentPreviews(attachments) {
+  const result = [];
+  for (const [idx, att] of attachments.entries()) {
+    const n = idx + 1;
+    let w = 210;
+    let h = 297;
+    if (att.kind === 'image' && att.url) {
+      const img = new Image();
+      img.src = att.url;
+      try { await img.decode(); w = img.naturalWidth; h = img.naturalHeight; } catch { /* Platzhaltergröße */ }
+    }
+    const landscape = w > h;
+    const [Wmm, Hmm] = landscape ? [A4_MM[1], A4_MM[0]] : A4_MM;
+    const W = Wmm * MM;
+    const H = Hmm * MM;
+    const page = document.createElement('div');
+    page.className = 'rt-page rt-attach-page';
+    page.style.width = `${W}px`;
+    page.style.height = `${H}px`;
+
+    const cap = document.createElement('div');
+    cap.className = 'rt-attach-caption';
+    cap.style.cssText = `left:${ATT_MARGIN_MM * MM}px;top:${ATT_MARGIN_MM * MM}px;`;
+    const pages = att.kind === 'pdf' ? att.pages || 1 : 1;
+    cap.textContent = attachmentCaption(att, n, 1, 1);
+    page.append(cap);
+
+    if (att.kind === 'image' && att.url) {
+      const f = fitOnSheet(W, H, w, h, MM);
+      const img = document.createElement('img');
+      img.className = 'rt-attach-frame';
+      img.alt = att.label || '';
+      img.src = att.url;
+      img.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.dw}px;height:${f.dh}px;`;
+      page.append(img);
+    } else {
+      const f = fitOnSheet(W, H, 210, 297, MM);
+      const ph = document.createElement('div');
+      ph.className = 'rt-attach-frame rt-attach-placeholder';
+      ph.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.dw}px;height:${f.dh}px;`;
+      ph.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg><strong></strong><span></span><small>Der Inhalt wird beim PDF-Download hier eingebettet.</small>';
+      ph.querySelector('strong').textContent = att.file.name;
+      ph.querySelector('span').textContent = att.pages ? `PDF · ${att.pages} ${att.pages === 1 ? 'Seite' : 'Seiten'}` : 'PDF';
+      page.append(ph);
+    }
+    result.push({ page, count: pages, note: `Anlage ${n}` });
+  }
+  return result;
 }
 
 /**

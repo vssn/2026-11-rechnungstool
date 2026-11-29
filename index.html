@@ -53,33 +53,73 @@
 
     <!-- ============ Formulare ============ -->
     <main class="forms">
-      <!-- Startauswahl, solange noch keine Abrechnung existiert -->
-      <section class="welcome" id="welcome" hidden>
-        <h2 class="welcome-title" id="welcome-title">Willkommen! Wie möchtest du beginnen?</h2>
-        <p class="welcome-sub" id="welcome-sub">Es gibt noch keine Rechnung in diesem Browser.</p>
-        <div class="choice-grid">
-          <button type="button" class="choice choice-intro" id="btn-intro">
-            <span class="choice-icon" aria-hidden="true">✨</span>
-            <span class="choice-title">Einführung ansehen</span>
-            <span class="choice-text">In zwei Schritten erklärt: Projekt anlegen, Rechnung erstellen.</span>
-          </button>
-          <label class="choice choice-import">
-            <input type="file" id="file-import-welcome" accept="application/json,.json" hidden />
-            <span class="choice-icon" aria-hidden="true">📦</span>
-            <span class="choice-title">Backup importieren</span>
-            <span class="choice-text">Daten aus einer exportierten JSON-Datei übernehmen.</span>
-          </label>
-        </div>
-        <button type="button" class="btn link" id="btn-welcome-direct">Ohne Einführung direkt ein Projekt anlegen</button>
-      </section>
+      <!-- Alle Abrechnungsfelder gehören über das form-Attribut zu diesem (leeren) Formular -->
+      <form id="form-invoice" hidden></form>
 
-      <!-- Auftragnehmer -->
-      <details class="card" id="card-contractor">
-        <summary>
-          <span class="card-title">Auftragnehmer <small>(eigene Daten, gilt für alle Projekte)</small></span>
-          <span class="dirty-dot" data-dirty="contractor" title="Ungespeicherte Änderungen"></span>
-        </summary>
-        <form id="form-contractor" class="grid" autocomplete="off">
+      <!-- ===================== Übersicht ===================== -->
+      <div class="view hub" data-view="hub">
+        <!-- Startauswahl, solange noch keine Abrechnung existiert -->
+        <section class="welcome" id="welcome" hidden>
+          <h2 class="welcome-title" id="welcome-title">Willkommen! Wie möchtest du beginnen?</h2>
+          <p class="welcome-sub" id="welcome-sub">Es gibt noch keine Rechnung in diesem Browser.</p>
+          <div class="choice-grid">
+            <button type="button" class="choice choice-intro" id="btn-intro">
+              <span class="choice-icon" aria-hidden="true">✨</span>
+              <span class="choice-title">Einführung ansehen</span>
+              <span class="choice-text">In zwei Schritten erklärt: Projekt anlegen, Rechnung erstellen.</span>
+            </button>
+            <label class="choice choice-import">
+              <input type="file" id="file-import-welcome" accept="application/json,.json" hidden />
+              <span class="choice-icon" aria-hidden="true">📦</span>
+              <span class="choice-title">Backup importieren</span>
+              <span class="choice-text">Daten aus einer exportierten JSON-Datei übernehmen.</span>
+            </label>
+          </div>
+          <button type="button" class="btn link" id="btn-welcome-direct">Ohne Einführung direkt ein Projekt anlegen</button>
+        </section>
+
+        <section class="hub-group">
+          <div class="hub-head"><h2 class="hub-title">Stammdaten</h2></div>
+          <div class="tile-grid two">
+            <button type="button" class="tile tile-contractor" data-open="contractor">
+              <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.3-7 8-7s7 2.5 8 7"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Auftragnehmer <span class="dirty-dot" data-dirty="contractor" title="Ungespeicherte Änderungen"></span></span>
+                <span class="tile-summary" data-summary="contractor"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="tile tile-project" data-open="project" id="tile-project">
+              <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14"/><path d="M9 21v-6h6v6M8 10h.01M12 10h.01M16 10h.01"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Projekt &amp; Auftraggeber <span class="dirty-dot" data-dirty="project" title="Ungespeicherte Änderungen"></span></span>
+                <span class="tile-summary" data-summary="project"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="hub-group" id="hub-invoices">
+          <div class="hub-head"><h2 class="hub-title">Abrechnungen</h2></div>
+          <div class="tile-grid" id="invoice-tiles"></div>
+        </section>
+      </div>
+
+      <!-- ===================== Panel: Auftragnehmer ===================== -->
+      <section class="view panel panel-contractor" data-view="contractor" data-parent="hub" hidden aria-labelledby="pt-contractor">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Zurück</button>
+          <div class="panel-titles">
+            <h2 id="pt-contractor">Auftragnehmer <span class="dirty-dot" data-dirty="contractor" title="Ungespeicherte Änderungen"></span></h2>
+            <p class="panel-sub">Deine eigenen Daten – gelten für alle Projekte</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn ghost" data-save="contractor">Speichern</button>
+            <button type="button" class="btn primary" data-save-close="contractor">Speichern &amp; schließen</button>
+          </div>
+        </header>
+        <form id="form-contractor" class="grid panel-body" autocomplete="off">
           <label class="span-2">Name / Firma<input name="name" /></label>
           <label class="span-2">Straße &amp; Nr.<input name="strasse" /></label>
           <label>PLZ<input name="plz" /></label>
@@ -91,19 +131,23 @@
           <label class="span-2">Bank<input name="bank" /></label>
           <label>IBAN<input name="iban" /></label>
           <label>BIC<input name="bic" /></label>
-          <div class="form-actions span-2">
-            <button type="button" class="btn primary" data-save="contractor">Auftragnehmer speichern</button>
-          </div>
         </form>
-      </details>
+      </section>
 
-      <!-- Projekt / Auftraggeber -->
-      <details class="card" id="card-project" open>
-        <summary>
-          <span class="card-title">Projekt &amp; Auftraggeber</span>
-          <span class="dirty-dot" data-dirty="project" title="Ungespeicherte Änderungen"></span>
-        </summary>
-        <form id="form-project" class="grid" autocomplete="off">
+      <!-- ===================== Panel: Projekt & Auftraggeber ===================== -->
+      <section class="view panel panel-project" data-view="project" data-parent="hub" hidden aria-labelledby="pt-project">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Zurück</button>
+          <div class="panel-titles">
+            <h2 id="pt-project">Projekt &amp; Auftraggeber <span class="dirty-dot" data-dirty="project" title="Ungespeicherte Änderungen"></span></h2>
+            <p class="panel-sub">Adresse des Auftraggebers und Standardwerte für neue Abrechnungen</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn ghost" data-save="project">Speichern</button>
+            <button type="button" class="btn primary" data-save-close="project">Speichern &amp; schließen</button>
+          </div>
+        </header>
+        <form id="form-project" class="grid panel-body" autocomplete="off">
           <label class="span-2">Projektname<input name="name" placeholder="z. B. Website-Relaunch Muster GmbH" /></label>
           <label class="span-2 check"><input type="checkbox" name="projektAufRechnung" /> Projektname auf der Rechnung anzeigen</label>
           <label class="span-2">Auftraggeber (Name / Firma)<input name="ag.name" /></label>
@@ -123,23 +167,90 @@
           </fieldset>
           <div class="form-actions span-2">
             <button type="button" class="btn danger ghost" id="btn-delete-project">Projekt löschen</button>
-            <button type="button" class="btn primary" data-save="project">Projekt speichern</button>
           </div>
         </form>
-      </details>
+      </section>
 
-      <!-- Abrechnung -->
-      <details class="card" id="card-invoice" open>
-        <summary>
-          <span class="card-title">Abrechnung</span>
-          <span class="dirty-dot" data-dirty="invoice" title="Ungespeicherte Änderungen"></span>
-        </summary>
-        <form id="form-invoice" class="grid" autocomplete="off">
-          <label>Rechnungsnummer<input name="nummer" /></label>
-          <label>Rechnungsdatum<input name="datum" type="date" /></label>
-          <label><span>Leistungszeitraum von <small>(optional)</small></span><input name="von" type="date" /></label>
-          <label><span>Leistungszeitraum bis <small>(optional)</small></span><input name="bis" type="date" /></label>
+      <!-- ===================== Ansicht: eine Abrechnung ===================== -->
+      <section class="view panel panel-invoice invoice-view" data-view="invoice" data-parent="hub" hidden aria-labelledby="pt-invoice">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Übersicht</button>
+          <div class="panel-titles">
+            <h2 id="pt-invoice">Abrechnung <span data-inv-no></span> <span class="dirty-dot" data-dirty="invoice" title="Ungespeicherte Änderungen"></span></h2>
+            <p class="panel-sub" data-inv-project></p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn ghost danger" id="btn-delete-invoice">Löschen</button>
+            <button type="button" class="btn ghost" id="btn-duplicate-invoice">Duplizieren</button>
+            <button type="button" class="btn ghost" data-save="invoice">Speichern</button>
+            <button type="button" class="btn primary js-pdf">PDF herunterladen</button>
+          </div>
+        </header>
+        <div class="panel-body">
+          <div class="tile-grid">
+            <button type="button" class="tile tile-meta" data-open="invoice-meta">
+              <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Rechnungsdaten</span>
+                <span class="tile-summary" data-summary="invoice-meta"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="tile tile-scope" data-open="invoice-scope">
+              <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h8"/><path d="M15 19h5M17.5 16.5v5"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Leistungen &amp; Beträge</span>
+                <span class="tile-summary" data-summary="invoice-scope"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="tile tile-attach" data-open="invoice-attachments">
+              <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.8 7.8a1.7 1.7 0 0 1-2.3-2.3l7.1-7.1"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Anlagen</span>
+                <span class="tile-summary" data-summary="invoice-attachments"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
+      <!-- ===================== Panel: Rechnungsdaten ===================== -->
+      <section class="view panel panel-invoice" data-view="invoice-meta" data-parent="invoice" hidden aria-labelledby="pt-meta">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Abrechnung</button>
+          <div class="panel-titles">
+            <h2 id="pt-meta">Rechnungsdaten <span class="dirty-dot" data-dirty="invoice" title="Ungespeicherte Änderungen"></span></h2>
+            <p class="panel-sub" data-inv-sub></p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn ghost" data-save="invoice">Speichern</button>
+            <button type="button" class="btn primary" data-save-close="invoice">Speichern &amp; schließen</button>
+          </div>
+        </header>
+        <div class="grid panel-body">
+          <label>Rechnungsnummer<input name="nummer" form="form-invoice" autocomplete="off" /></label>
+          <label>Rechnungsdatum<input name="datum" type="date" form="form-invoice" /></label>
+          <label><span>Leistungszeitraum von <small>(optional)</small></span><input name="von" type="date" form="form-invoice" /></label>
+          <label><span>Leistungszeitraum bis <small>(optional)</small></span><input name="bis" type="date" form="form-invoice" /></label>
+        </div>
+      </section>
+
+      <!-- ===================== Panel: Leistungen & Beträge ===================== -->
+      <section class="view panel panel-invoice" data-view="invoice-scope" data-parent="invoice" hidden aria-labelledby="pt-scope">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Abrechnung</button>
+          <div class="panel-titles">
+            <h2 id="pt-scope">Leistungen &amp; Beträge <span class="dirty-dot" data-dirty="invoice" title="Ungespeicherte Änderungen"></span></h2>
+            <p class="panel-sub" data-inv-sub></p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn ghost" data-save="invoice">Speichern</button>
+            <button type="button" class="btn primary" data-save-close="invoice">Speichern &amp; schließen</button>
+          </div>
+        </header>
+        <div class="grid panel-body">
           <div class="span-2 editor-wrap">
             <div class="editor-head">
               <span class="label">Leistungsumfang <small>(Freitext und/oder Tabelle)</small></span>
@@ -155,35 +266,41 @@
           <fieldset class="span-2 sub">
             <legend>Beträge</legend>
             <div class="grid inner">
-              <label>Stunden<input name="stunden" type="number" step="0.25" min="0" /></label>
-              <label>Stundensatz (€)<input name="stundensatz" type="number" step="0.01" min="0" /></label>
-              <label>Nettobetrag (€)<input name="netto" type="number" step="0.01" min="0" /></label>
-              <label>USt.-Satz (%)<input name="ustSatz" type="number" step="0.1" min="0" /></label>
-              <label>Zahlungsziel (Tage)<input name="zahlungsziel" type="number" step="1" min="0" /></label>
+              <label>Stunden<input name="stunden" type="number" step="0.25" min="0" form="form-invoice" /></label>
+              <label>Stundensatz (€)<input name="stundensatz" type="number" step="0.01" min="0" form="form-invoice" /></label>
+              <label>Nettobetrag (€)<input name="netto" type="number" step="0.01" min="0" form="form-invoice" /></label>
+              <label>USt.-Satz (%)<input name="ustSatz" type="number" step="0.1" min="0" form="form-invoice" /></label>
+              <label>Zahlungsziel (Tage)<input name="zahlungsziel" type="number" step="1" min="0" form="form-invoice" /></label>
               <div class="totals" id="totals"></div>
             </div>
             <p class="hint">Sind Stunden und Stundensatz ausgefüllt, wird der Nettobetrag automatisch berechnet (kann überschrieben werden).</p>
           </fieldset>
 
-          <label class="span-2">Hinweis auf der Rechnung<textarea name="hinweis" rows="2" placeholder="z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."></textarea></label>
+          <label class="span-2">Hinweis auf der Rechnung<textarea name="hinweis" rows="2" form="form-invoice" placeholder="z. B. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."></textarea></label>
+        </div>
+      </section>
 
-          <div class="span-2 attachments">
-            <div class="label">Anlagen <small>(z. B. Stundenzettel als PDF oder Bild – werden ans Ende der Rechnung angehängt, aber <strong>nicht</strong> gespeichert)</small></div>
-            <label class="dropzone" id="dropzone">
-              <input type="file" id="file-attachments" accept="application/pdf,image/*" multiple hidden />
-              <span>Datei hierher ziehen oder <u>auswählen</u></span>
-            </label>
-            <ul class="attachment-list" id="attachment-list"></ul>
+      <!-- ===================== Panel: Anlagen ===================== -->
+      <section class="view panel panel-invoice panel-attach" data-view="invoice-attachments" data-parent="invoice" hidden aria-labelledby="pt-attach">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Abrechnung</button>
+          <div class="panel-titles">
+            <h2 id="pt-attach">Anlagen</h2>
+            <p class="panel-sub" data-inv-sub></p>
           </div>
-
-          <div class="form-actions span-2">
-            <button type="button" class="btn danger ghost" id="btn-delete-invoice">Abrechnung löschen</button>
-            <button type="button" class="btn ghost" id="btn-duplicate-invoice">Duplizieren</button>
-            <button type="button" class="btn ghost js-pdf">PDF herunterladen</button>
-            <button type="button" class="btn primary" data-save="invoice">Abrechnung speichern</button>
+          <div class="panel-actions">
+            <button type="button" class="btn primary" data-back>Fertig</button>
           </div>
-        </form>
-      </details>
+        </header>
+        <div class="panel-body attach-body" id="attach-body">
+          <p class="hint attach-hint">Anlagen wie der Arbeitsnachweis werden am Ende der Rechnung auf eigenen A4-Seiten eingebettet. Sie werden <strong>nicht</strong> gespeichert und müssen nach dem Neuladen der Seite erneut hinzugefügt werden.</p>
+          <ul class="attachment-list" id="attachment-list"></ul>
+          <button type="button" class="add-attachment" id="btn-add-attachment">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span><strong>Anlage hinzufügen</strong><small>PDF oder Bild – auch per Drag &amp; Drop</small></span>
+          </button>
+        </div>
+      </section>
     </main>
 
     <!-- ============ Vorschau ============ -->
@@ -232,6 +349,35 @@
     </form>
   </dialog>
 
+  <!-- ============ Dialog: Anlage hinzufügen ============ -->
+  <dialog id="dlg-upload" class="upload" aria-labelledby="upload-title">
+    <div class="dlg">
+      <div class="intro-steps" aria-hidden="true"><span class="dot active"></span><span class="dot"></span></div>
+      <div class="upload-step" data-step="1">
+        <h2 id="upload-title">Anlage hinzufügen</h2>
+        <p>PDF oder Bild, z. B. den unterschriebenen Arbeitsnachweis des Auftraggebers.</p>
+        <label class="dropzone big" id="upload-drop">
+          <input type="file" id="upload-input" accept="application/pdf,image/*" multiple hidden />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <strong>Datei hierher ziehen</strong>
+          <span>oder <u>vom Computer auswählen</u></span>
+        </label>
+      </div>
+      <div class="upload-step" data-step="2" hidden>
+        <h2>Bezeichnung</h2>
+        <p>So wird die Anlage im PDF oberhalb des Dokuments beschriftet.</p>
+        <ul class="upload-items" id="upload-items"></ul>
+      </div>
+      <div class="dlg-actions spread">
+        <button type="button" class="btn ghost" id="upload-cancel">Abbrechen</button>
+        <span>
+          <button type="button" class="btn ghost" id="upload-back" hidden>Zurück</button>
+          <button type="button" class="btn primary" id="upload-ok" hidden>OK</button>
+        </span>
+      </div>
+    </div>
+  </dialog>
+
   <!-- ============ Dialog: Bestätigung ============ -->
   <dialog id="dlg-confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form method="dialog" class="dlg">
@@ -254,14 +400,14 @@
       <div class="intro-step" data-step="1">
         <div class="intro-art" id="intro-art-1"></div>
         <h2><span class="step-no">1</span> Projekt anlegen</h2>
-        <p>Ein <strong>Projekt</strong> steht für einen Auftraggeber. Klicke links unter <em>Projekte</em> auf <strong>„+ Neu“</strong>, trage Name und Adresse des Auftraggebers ein und klicke auf <strong>Projekt speichern</strong>.</p>
-        <p class="tip">Tipp: Stundensatz, USt.-Satz und Zahlungsziel legst du hier als Standard für alle Rechnungen des Projekts fest. Deine eigenen Daten trägst du einmalig unter <em>Auftragnehmer</em> ein.</p>
+        <p>Ein <strong>Projekt</strong> steht für einen Auftraggeber. Klicke links unter <em>Projekte</em> auf <strong>„+ Neu“</strong>, trage Name und Adresse des Auftraggebers ein und klicke auf <strong>Speichern &amp; schließen</strong>.</p>
+        <p class="tip">Tipp: Stundensatz, USt.-Satz und Zahlungsziel legst du hier als Standard für alle Rechnungen des Projekts fest. Deine eigenen Daten trägst du einmalig über die Kachel <em>Auftragnehmer</em> ein.</p>
       </div>
       <div class="intro-step" data-step="2" hidden>
         <div class="intro-art" id="intro-art-2"></div>
         <h2><span class="step-no">2</span> Rechnung erstellen</h2>
-        <p>Wähle das Projekt aus und klicke unter <em>Abrechnungen</em> auf <strong>„+ Neu“</strong>. Rechnungsnummer und Datum werden vorgeschlagen. Beschreibe den Leistungsumfang als Text oder Tabelle und trage Stunden und Stundensatz ein.</p>
-        <p class="tip">Hänge bei Bedarf den Stundenzettel an, prüfe die Vorschau und lade die fertige Rechnung mit <strong>PDF herunterladen</strong> herunter.</p>
+        <p>Wähle das Projekt aus und klicke unter <em>Abrechnungen</em> auf <strong>„+ Neu“</strong>. Rechnungsnummer und Datum werden vorgeschlagen. Über die Kacheln <em>Rechnungsdaten</em>, <em>Leistungen &amp; Beträge</em> und <em>Anlagen</em> füllst du die Rechnung Schritt für Schritt aus.</p>
+        <p class="tip">Hänge bei Bedarf den Arbeitsnachweis an, prüfe die Vorschau und lade die fertige Rechnung mit <strong>PDF herunterladen</strong> herunter.</p>
       </div>
       <div class="dlg-actions spread">
         <button type="button" class="btn ghost" id="intro-skip">Überspringen</button>
