@@ -587,3 +587,11 @@ dialog.upload { max-width: 560px; }
 .tile-invoice.current { border-color: var(--mint-strong); box-shadow: 0 0 0 2px var(--mint) inset; }
 .invoice-view .panel-body > .tile-grid { gap: 14px; }
 .tile-new .tile-summary span:first-child { font-weight: normal; color: var(--muted); }
+
+/* ---------- Gespeicherte / fehlende Anlagen ---------- */
+.att-item.missing { border-color: #f1c9a5; background: #fff8f1; }
+.thumb.missing { background: #fde7d2; color: #b5651d; font-size: 20px; }
+.missing-title { font-size: 14px; }
+.att-item.missing .name { white-space: normal; color: #9a5a1c; }
+.unsaved-badge { color: #b5651d; font-weight: 600; }
+.backup-check { margin: 6px 0 8px; }

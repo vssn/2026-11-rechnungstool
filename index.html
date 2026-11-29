@@ -293,7 +293,7 @@
           </div>
         </header>
         <div class="panel-body attach-body" id="attach-body">
-          <p class="hint attach-hint">Anlagen wie der Arbeitsnachweis werden am Ende der Rechnung auf eigenen A4-Seiten eingebettet. Sie werden <strong>nicht</strong> gespeichert und müssen nach dem Neuladen der Seite erneut hinzugefügt werden.</p>
+          <p class="hint attach-hint">Anlagen wie der Arbeitsnachweis werden am Ende der Rechnung auf eigenen A4-Seiten eingebettet. Sie werden zusammen mit der Abrechnung <strong>nur in diesem Browser</strong> gespeichert.</p>
           <ul class="attachment-list" id="attachment-list"></ul>
           <button type="button" class="add-attachment" id="btn-add-attachment">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -337,8 +337,15 @@
         <div id="placeholder-list" class="placeholder-list"></div>
       </details>
 
+      <h3>Gespeicherte Anlagen</h3>
+      <p id="storage-status">…</p>
+      <div class="row">
+        <button type="button" class="btn danger ghost" id="btn-clear-attachments">Alle Anlagen löschen</button>
+      </div>
+
       <h3>Backup</h3>
       <p>Alle Daten liegen nur in diesem Browser. Exportiere regelmäßig ein Backup.</p>
+      <label class="check backup-check"><input type="checkbox" id="export-with-attachments" /> Anlagen in das Backup aufnehmen <small>(Datei wird entsprechend größer)</small></label>
       <div class="row">
         <button type="button" class="btn ghost" id="btn-export">Backup exportieren (.json)</button>
         <label class="btn ghost">Backup importieren<input type="file" id="file-import" accept="application/json,.json" hidden /></label>

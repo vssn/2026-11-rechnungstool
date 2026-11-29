@@ -1,5 +1,6 @@
 import './style.css';
 import * as store from './store.js';
+import * as files from './files.js';
 import { createEditor } from './editor.js';
 import { getDefaultTemplate, renderPages, renderAttachmentPreviews, buildPdf } from './render.js';
 import { heroIllustration, introStep1, introStep2 } from './illustration.js';
@@ -381,7 +382,7 @@ function renderInvoiceTiles() {
   const tiles = projectInvoices(p.id).map((stored) => {
     const i = stored.id === state.invoiceId ? { ...stored, ...readForm(forms.invoice) } : stored;
     const a = amounts(i);
-    const atts = state.attachments.get(stored.id)?.length || 0;
+    const atts = usableAttachments(stored.id).length;
     const zr = zeitraumText(i);
     const b = document.createElement('button');
     b.type = 'button';
@@ -455,10 +456,12 @@ function updateSummaries() {
     i.stunden ? `${num.format(i.stunden)} Std. × ${eur.format(toNum(i.stundensatz))}` : `${eur.format(a.netto)} netto`,
     scopeEmpty ? 'Leistungsumfang noch leer' : 'Leistungsumfang erfasst',
   ], scopeEmpty || a.netto === 0);
-  const atts = currentAttachments();
-  setSummary('invoice-attachments', atts.length
-    ? [`${atts.length} ${atts.length === 1 ? 'Anlage' : 'Anlagen'}`, ...atts.slice(0, 2).map((x) => x.label || x.file.name)]
-    : ['Keine Anlagen', 'z. B. Arbeitsnachweis hinzufügen']);
+  const atts = usableAttachments();
+  const missingCount = currentAttachments().filter((a) => a.missing).length;
+  setSummary('invoice-attachments', atts.length || missingCount
+    ? [atts.length ? `${atts.length} ${atts.length === 1 ? 'Anlage' : 'Anlagen'}` : 'Keine Anlage verfügbar', ...atts.slice(0, 2).map((x) => x.label || x.file.name),
+      missingCount ? `${missingCount} ${missingCount === 1 ? 'Anlage fehlt' : 'Anlagen fehlen'} – bitte erneut hinzufügen` : '']
+    : ['Keine Anlagen', 'z. B. Arbeitsnachweis hinzufügen'], missingCount > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -607,8 +610,10 @@ $('#btn-delete-project').addEventListener('click', async () => {
     ok: 'Projekt löschen',
   });
   if (!sure) return;
+  const removedIds = state.invoices.filter((i) => i.projectId === p.id).map((i) => i.id);
   state.projects = state.projects.filter((x) => x.id !== p.id);
   state.invoices = state.invoices.filter((i) => i.projectId !== p.id);
+  removeAttachmentsOf(removedIds);
   store.save('projects', state.projects);
   store.save('invoices', state.invoices);
   state.projectId = state.projects[0]?.id ?? null;
@@ -675,10 +680,8 @@ async function deleteInvoice(id = state.invoiceId) {
     ok: 'Abrechnung löschen',
   });
   if (!sure) return;
-  const list = state.attachments.get(inv.id) || [];
-  list.forEach((a) => a.url && URL.revokeObjectURL(a.url));
-  state.attachments.delete(inv.id);
   state.invoices = state.invoices.filter((i) => i.id !== inv.id);
+  removeAttachmentsOf([inv.id]);
   if (!store.save('invoices', state.invoices)) {
     toast('Löschen fehlgeschlagen – localStorage nicht beschreibbar.', 'error');
     return;
@@ -825,27 +828,159 @@ function updateTotals() {
 }
 
 // ---------------------------------------------------------------------------
-// Anlagen (nur Sitzung, werden nicht gespeichert)
+// Anlagen – dauerhaft in IndexedDB (files.js), Verzeichnis im localStorage
 // ---------------------------------------------------------------------------
 function currentAttachments() {
   if (!state.invoiceId) return [];
   if (!state.attachments.has(state.invoiceId)) state.attachments.set(state.invoiceId, []);
   return state.attachments.get(state.invoiceId);
 }
+/** Anlagen mit vorhandener Datei (ohne „fehlt“-Hinweise) – für Vorschau und PDF. */
+const usableAttachments = (invoiceId = state.invoiceId) => (state.attachments.get(invoiceId) || []).filter((a) => !a.missing);
+
+function attachmentRecord(att, invoiceId, order) {
+  return {
+    id: att.id,
+    invoiceId,
+    order,
+    label: att.label,
+    name: att.file.name,
+    type: att.file.type,
+    size: att.file.size,
+    kind: att.kind,
+    pages: att.pages,
+    addedAt: att.addedAt,
+  };
+}
+
+/** Verzeichnis im localStorage: welche Anlagen zu welcher Abrechnung gespeichert sind. */
+function writeAttachmentIndex() {
+  const idx = {};
+  for (const [invId, list] of state.attachments) {
+    const items = list.filter((a) => a.saved || a.missing).map((a) => ({ id: a.id, label: a.label, name: a.missing ? a.name : a.file.name }));
+    if (items.length) idx[invId] = items;
+  }
+  store.save('attachmentIndex', idx);
+}
+
+let storageWarned = false;
+function attachmentStorageProblem(e) {
+  console.error(e);
+  if (storageWarned) return;
+  storageWarned = true;
+  toast(files.isQuotaError(e)
+    ? 'Der Speicher des Browsers ist voll. Neue Anlagen sind nur bis zum Neuladen der Seite verfügbar.'
+    : 'Anlagen können in diesem Browser nicht gespeichert werden. Sie sind nur bis zum Neuladen der Seite verfügbar.', 'error');
+}
+
+let persistAsked = false;
+async function saveNewAttachments(invoiceId, atts) {
+  const list = state.attachments.get(invoiceId) || [];
+  try {
+    await files.addAttachments(atts.map((a) => ({ meta: attachmentRecord(a, invoiceId, list.indexOf(a)), blob: a.file })));
+    atts.forEach((a) => { a.saved = true; });
+    if (!persistAsked) { persistAsked = true; files.requestPersist(); }
+  } catch (e) {
+    attachmentStorageProblem(e);
+  }
+  writeAttachmentIndex();
+  if (invoiceId === state.invoiceId) renderAttachments();
+}
+
+/** Bezeichnungen, Reihenfolge und Seitenzahlen speichern (verzögert, pro Abrechnung). */
+const metaTimers = new Map();
+function persistAttachmentMeta(invoiceId = state.invoiceId) {
+  clearTimeout(metaTimers.get(invoiceId));
+  metaTimers.set(invoiceId, setTimeout(async () => {
+    metaTimers.delete(invoiceId);
+    const list = state.attachments.get(invoiceId) || [];
+    const recs = list.map((a, i) => (a.saved ? attachmentRecord(a, invoiceId, i) : null)).filter(Boolean);
+    try { if (recs.length) await files.updateMeta(recs); } catch (e) { attachmentStorageProblem(e); }
+    writeAttachmentIndex();
+  }, 400));
+}
+
+function removeAttachmentsOf(invoiceIds) {
+  for (const id of invoiceIds) {
+    (state.attachments.get(id) || []).forEach((a) => a.url && URL.revokeObjectURL(a.url));
+    state.attachments.delete(id);
+  }
+  writeAttachmentIndex();
+  files.deleteByInvoices(invoiceIds).catch(attachmentStorageProblem);
+}
+
+function attachmentFromRecord(r) {
+  const file = r.blob instanceof File ? r.blob : new File([r.blob], r.name || 'Anlage', { type: r.type || r.blob.type });
+  const kind = r.kind || (file.type === 'application/pdf' ? 'pdf' : 'image');
+  return {
+    id: r.id, file, kind, label: r.label || DEFAULT_ATTACHMENT_LABEL, pages: r.pages ?? (kind === 'pdf' ? null : 1),
+    url: kind === 'image' ? URL.createObjectURL(file) : null, saved: true, addedAt: r.addedAt,
+  };
+}
+
+/** Beim Start: gespeicherte Anlagen laden, verwaiste löschen, fehlende Dateien als Hinweis zeigen. */
+async function loadStoredAttachments() {
+  const index = store.load('attachmentIndex', {});
+  const invoiceIds = new Set(state.invoices.map((i) => i.id));
+  let records = [];
+  try {
+    records = await files.getAll();
+  } catch (e) {
+    console.error(e);
+  }
+  const orphans = records.filter((r) => !invoiceIds.has(r.invoiceId) || !r.blob).map((r) => r.id);
+  if (orphans.length) files.deleteAttachments(orphans).catch(() => {});
+
+  const byInvoice = new Map();
+  records
+    .filter((r) => invoiceIds.has(r.invoiceId) && r.blob)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .forEach((r) => {
+      if (!byInvoice.has(r.invoiceId)) byInvoice.set(r.invoiceId, []);
+      byInvoice.get(r.invoiceId).push(attachmentFromRecord(r));
+    });
+  // Im Verzeichnis eingetragen, aber Datei nicht mehr vorhanden → Hinweis „erneut hochladen“
+  let missing = 0;
+  for (const [invId, items] of Object.entries(index)) {
+    if (!invoiceIds.has(invId)) continue;
+    const list = byInvoice.get(invId) || [];
+    const have = new Set(list.map((a) => a.id));
+    items.forEach((it, pos) => {
+      if (have.has(it.id)) return;
+      missing += 1;
+      list.splice(Math.min(pos, list.length), 0, { id: it.id, label: it.label, name: it.name, missing: true, kind: 'missing' });
+    });
+    if (list.length) byInvoice.set(invId, list);
+  }
+  for (const [invId, list] of byInvoice) {
+    const session = (state.attachments.get(invId) || []).filter((a) => !list.some((x) => x.id === a.id));
+    state.attachments.set(invId, [...list, ...session]);
+  }
+  writeAttachmentIndex();
+  renderAttachments();
+  attachmentsChanged();
+  if (missing) toast(`${missing} gespeicherte ${missing === 1 ? 'Anlage ist' : 'Anlagen sind'} nicht mehr im Browser vorhanden – bitte erneut hinzufügen.`, 'error');
+}
 
 const DEFAULT_ATTACHMENT_LABEL = 'Arbeitsnachweis';
 const isAllowedFile = (f) => f.type === 'application/pdf' || f.type.startsWith('image/');
-const fileSize = (bytes) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+const fileSize = (bytes) => {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1).replace('.', ',')} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1).replace('.', ',')} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+};
 
-function makeAttachment(file) {
+function makeAttachment(file, label = DEFAULT_ATTACHMENT_LABEL) {
   const isPdf = file.type === 'application/pdf';
   return {
     id: store.uid(),
     file,
-    label: DEFAULT_ATTACHMENT_LABEL,
+    label,
     kind: isPdf ? 'pdf' : 'image',
     url: isPdf ? null : URL.createObjectURL(file),
     pages: isPdf ? null : 1,
+    saved: false,
+    addedAt: new Date().toISOString(),
   };
 }
 
@@ -868,6 +1003,35 @@ function attachmentMeta(att) {
   return parts.join(' · ');
 }
 
+/** Hinweis-Eintrag für eine gespeicherte Anlage, deren Datei nicht mehr vorhanden ist. */
+function renderMissingAttachment(att, list) {
+  const li = document.createElement('li');
+  li.className = 'att-item missing';
+  li.innerHTML = `<span class="thumb missing" aria-hidden="true">!</span>
+    <span class="meta"><strong class="missing-title"></strong><span class="name"></span></span>`;
+  li.querySelector('.missing-title').textContent = att.label || 'Anlage';
+  li.querySelector('.name').textContent = `${att.name ? `${att.name} · ` : ''}Datei ist nicht mehr im Browser gespeichert – bitte erneut hinzufügen.`;
+  const again = document.createElement('button');
+  again.type = 'button';
+  again.className = 'btn small primary';
+  again.textContent = 'Erneut hinzufügen';
+  again.addEventListener('click', () => openUpload(null, { replace: att }));
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'btn small ghost danger';
+  del.title = 'Hinweis entfernen';
+  del.setAttribute('aria-label', `Hinweis zu ${att.label} entfernen`);
+  del.textContent = '✕';
+  del.addEventListener('click', () => {
+    list.splice(list.indexOf(att), 1);
+    writeAttachmentIndex();
+    renderAttachments();
+    attachmentsChanged();
+  });
+  li.append(again, del);
+  return li;
+}
+
 function thumbFor(att) {
   const t = document.createElement('span');
   t.className = `thumb ${att.kind}`;
@@ -886,6 +1050,7 @@ function renderAttachments() {
   const ul = $('#attachment-list');
   ul.replaceChildren();
   currentAttachments().forEach((att, idx, list) => {
+    if (att.missing) { ul.append(renderMissingAttachment(att, list)); return; }
     const li = document.createElement('li');
     li.className = 'att-item';
     li.append(thumbFor(att));
@@ -894,8 +1059,15 @@ function renderAttachments() {
     meta.innerHTML = '<label class="att-label"><span>Bezeichnung</span><input class="label-input" /></label><span class="name"></span>';
     const inp = meta.querySelector('input');
     inp.value = att.label;
-    inp.addEventListener('input', () => { att.label = inp.value; attachmentsChanged(); });
+    inp.addEventListener('input', () => { att.label = inp.value; attachmentsChanged(); persistAttachmentMeta(); });
     meta.querySelector('.name').textContent = attachmentMeta(att);
+    if (!att.saved) {
+      const badge = document.createElement('span');
+      badge.className = 'unsaved-badge';
+      badge.textContent = 'nur bis zum Neuladen';
+      badge.title = 'Diese Anlage konnte nicht im Browser gespeichert werden.';
+      meta.querySelector('.name').append(' · ', badge);
+    }
     li.append(meta);
     const up = document.createElement('button');
     up.type = 'button';
@@ -908,6 +1080,7 @@ function renderAttachments() {
       [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
       renderAttachments();
       attachmentsChanged();
+      persistAttachmentMeta();
     });
     const del = document.createElement('button');
     del.type = 'button';
@@ -918,6 +1091,9 @@ function renderAttachments() {
     del.addEventListener('click', () => {
       list.splice(list.indexOf(att), 1);
       if (att.url) URL.revokeObjectURL(att.url);
+      if (att.saved) files.deleteAttachments([att.id]).catch(attachmentStorageProblem);
+      writeAttachmentIndex();
+      persistAttachmentMeta();
       renderAttachments();
       attachmentsChanged();
     });
@@ -929,6 +1105,7 @@ function renderAttachments() {
 // ---- Dialog „Anlage hinzufügen“ (Schritt 1: Datei, Schritt 2: Bezeichnung) ----
 const uploadDlg = $('#dlg-upload');
 let pendingUploads = [];
+let uploadReplace = null; // fehlende Anlage, die ersetzt werden soll
 
 function showUploadStep(n) {
   $$('.upload-step', uploadDlg).forEach((el) => { el.hidden = Number(el.dataset.step) !== n; });
@@ -947,13 +1124,14 @@ function discardPending() {
   pendingUploads = [];
 }
 
-function openUpload(files) {
+function openUpload(fileList, { replace = null } = {}) {
   if (!currentInvoice()) return;
   discardPending();
+  uploadReplace = replace;
   $('#upload-items').replaceChildren();
   showUploadStep(1);
   uploadDlg.showModal();
-  if (files?.length) addPending(files);
+  if (fileList?.length) addPending(fileList);
 }
 
 function addPending(files) {
@@ -961,7 +1139,7 @@ function addPending(files) {
   const ok = all.filter(isAllowedFile);
   if (ok.length < all.length) toast('Nur PDF- und Bilddateien können angehängt werden.', 'error');
   if (!ok.length) return;
-  pendingUploads.push(...ok.map(makeAttachment));
+  pendingUploads.push(...ok.map((f) => makeAttachment(f, uploadReplace?.label || DEFAULT_ATTACHMENT_LABEL)));
   renderPending();
   showUploadStep(2);
 }
@@ -1001,13 +1179,22 @@ function confirmUpload() {
   const added = pendingUploads;
   pendingUploads = [];
   added.forEach((a) => { a.label = a.label.trim() || DEFAULT_ATTACHMENT_LABEL; });
-  currentAttachments().push(...added);
+  const list = currentAttachments();
+  const invoiceId = state.invoiceId;
+  const pos = uploadReplace ? list.indexOf(uploadReplace) : -1;
+  if (pos >= 0) list.splice(pos, 1, ...added); // fehlende Anlage an gleicher Stelle ersetzen
+  else list.push(...added);
+  uploadReplace = null;
   uploadDlg.close();
   renderAttachments();
   attachmentsChanged();
   toast(added.length === 1 ? `Anlage „${added[0].label}“ hinzugefügt` : `${added.length} Anlagen hinzugefügt`);
-  // Seitenzahl der PDFs nachladen und anzeigen
-  Promise.all(added.map(countPdfPages)).then(() => { renderAttachments(); attachmentsChanged(); });
+  // Seitenzahl der PDFs ermitteln, dann dauerhaft speichern
+  Promise.all(added.map(countPdfPages)).then(async () => {
+    await saveNewAttachments(invoiceId, added);
+    persistAttachmentMeta(invoiceId);
+    attachmentsChanged();
+  });
 }
 
 $('#btn-add-attachment').addEventListener('click', () => openUpload());
@@ -1015,7 +1202,7 @@ $('#upload-input').addEventListener('change', (e) => { addPending(e.target.files
 $('#upload-ok').addEventListener('click', confirmUpload);
 $('#upload-back').addEventListener('click', () => showUploadStep(1));
 $('#upload-cancel').addEventListener('click', () => uploadDlg.close());
-uploadDlg.addEventListener('close', discardPending);
+uploadDlg.addEventListener('close', () => { discardPending(); uploadReplace = null; });
 
 const uploadDrop = $('#upload-drop');
 uploadDrop.addEventListener('dragover', (e) => { e.preventDefault(); uploadDrop.classList.add('over'); });
@@ -1142,7 +1329,7 @@ async function renderPreview() {
     if (token !== previewToken) return;
     // Jede A4-Seite mit Seitenangabe darunter anzeigen
     const styleHost = tmp.firstElementChild;
-    const attPages = await renderAttachmentPreviews(currentAttachments());
+    const attPages = await renderAttachmentPreviews(usableAttachments());
     if (token !== previewToken) return;
     const all = [...pages.map((page) => ({ page })), ...attPages];
     const total = all.reduce((n, x) => n + (x.count || 1), 0);
@@ -1208,7 +1395,7 @@ async function downloadPdf() {
       templateBuf: await getTemplate(),
       data,
       scopeHtml: editor.getHTML(),
-      attachments: currentAttachments(),
+      attachments: usableAttachments(),
     });
     const blob = new Blob([bytes], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
@@ -1234,7 +1421,39 @@ $$('.js-pdf').forEach((b) => b.addEventListener('click', downloadPdf));
 // Dialog: Vorlage & Backup
 // ---------------------------------------------------------------------------
 const dlg = $('#dlg-settings');
-$('#btn-settings').addEventListener('click', () => dlg.showModal());
+$('#btn-settings').addEventListener('click', () => { updateStorageStatus(); dlg.showModal(); });
+
+async function updateStorageStatus() {
+  const saved = [...state.attachments.values()].flat().filter((a) => a.saved);
+  const bytes = saved.reduce((n, a) => n + a.file.size, 0);
+  const info = await files.storageInfo();
+  const parts = [saved.length
+    ? `${saved.length} ${saved.length === 1 ? 'Anlage' : 'Anlagen'} gespeichert (${fileSize(bytes)}).`
+    : 'Keine Anlagen gespeichert.'];
+  if (info.quota) parts.push(`Belegt insgesamt ${fileSize(info.usage || 0)} von etwa ${fileSize(info.quota)}.`);
+  parts.push(info.persisted
+    ? 'Der Browser hält die Daten dauerhaft vor.'
+    : 'Hinweis: Der Browser darf die Daten bei Speichermangel löschen – exportiere regelmäßig ein Backup.');
+  $('#storage-status').textContent = parts.join(' ');
+}
+
+$('#btn-clear-attachments').addEventListener('click', async () => {
+  dlg.close();
+  const n = [...state.attachments.values()].flat().filter((a) => a.saved).length;
+  const sure = await confirmDialog({
+    title: 'Alle Anlagen löschen?',
+    text: `${n} gespeicherte ${n === 1 ? 'Anlage wird' : 'Anlagen werden'} aus diesem Browser gelöscht. Abrechnungen und Projekte bleiben erhalten.`,
+    ok: 'Anlagen löschen',
+  });
+  if (!sure) return;
+  for (const list of state.attachments.values()) list.forEach((a) => a.url && URL.revokeObjectURL(a.url));
+  state.attachments.clear();
+  try { await files.clearAll(); } catch (e) { attachmentStorageProblem(e); }
+  writeAttachmentIndex();
+  renderAttachments();
+  attachmentsChanged();
+  toast('Alle Anlagen gelöscht');
+});
 
 const phList = $('#placeholder-list');
 phList.innerHTML = '<table><tbody></tbody></table>';
@@ -1267,8 +1486,24 @@ $('#btn-template-reset').addEventListener('click', () => {
   schedulePreview(0);
 });
 
-$('#btn-export').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(store.exportAll(), null, 2)], { type: 'application/json' });
+const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(blob);
+});
+
+$('#btn-export').addEventListener('click', async () => {
+  const data = store.exportAll();
+  if ($('#export-with-attachments').checked) {
+    data.attachments = [];
+    for (const [invoiceId, list] of state.attachments) {
+      for (const [i, a] of list.filter((x) => !x.missing).entries()) {
+        data.attachments.push({ ...attachmentRecord(a, invoiceId, i), dataUrl: await blobToDataUrl(a.file) });
+      }
+    }
+  }
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `rechnungstool-backup-${todayIso()}.json`;
@@ -1284,6 +1519,17 @@ async function importBackupFile(e) {
     const data = JSON.parse(await file.text());
     if (!confirm('Backup importieren? Alle aktuell gespeicherten Daten in diesem Browser werden ersetzt.')) return;
     store.importAll(data);
+    if (Array.isArray(data.attachments)) {
+      // Anlagen aus dem Backup übernehmen (ersetzt die bisher gespeicherten)
+      await files.clearAll();
+      const items = await Promise.all(data.attachments.map(async ({ dataUrl, ...meta }) => ({
+        meta, blob: await (await fetch(dataUrl)).blob(),
+      })));
+      await files.addAttachments(items);
+      const idx = {};
+      data.attachments.forEach((a) => { (idx[a.invoiceId] ||= []).push({ id: a.id, label: a.label, name: a.name }); });
+      store.save('attachmentIndex', idx);
+    }
     location.reload();
   } catch (err) {
     toast(`Import fehlgeschlagen: ${err.message}`, 'error');
@@ -1302,6 +1548,7 @@ $('#btn-wipe').addEventListener('click', async () => {
   });
   if (!sure) return;
   store.wipe();
+  try { await files.clearAll(); } catch { /* ignorieren */ }
   Object.keys(state.dirty).forEach((g) => setDirty(g, false));
   location.reload();
 });
@@ -1362,3 +1609,4 @@ $('#btn-start').focus();
 // Start
 // ---------------------------------------------------------------------------
 loadForms();
+loadStoredAttachments();

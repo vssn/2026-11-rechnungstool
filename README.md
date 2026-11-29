@@ -9,11 +9,11 @@ Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf
 - **Projekte** = Auftraggeber inkl. Adresse, Anrede und Standardwerten (Stundensatz, USt., Zahlungsziel).
 - **Abrechnungen** innerhalb eines Projekts: Rechnungsnummer (automatisch vorgeschlagen, `JJJJ-NNN`), Datum, Leistungszeitraum, Beträge, Hinweis.
 - **Leistungsumfang** im WYSIWYG-Editor (TipTap) als Freitext, Liste und/oder Tabelle. Kann als Projektvorlage gespeichert und wieder geladen werden.
-- **Anlagen** (z. B. Arbeitsnachweis als PDF oder Bild) werden über einen zweistufigen Dialog hinzugefügt (Datei per Drag & Drop, dann Bezeichnung). Jede Bild- oder PDF-Seite wird mit Rand und Beschriftung („Anlage 1: Arbeitsnachweis“) auf ein eigenes A4-Blatt gesetzt (bei Querformat quer). Anlagen werden **nicht** gespeichert.
+- **Anlagen** (z. B. Arbeitsnachweis als PDF oder Bild) werden über einen zweistufigen Dialog hinzugefügt (Datei per Drag & Drop, dann Bezeichnung). Jede Bild- oder PDF-Seite wird mit Rand und Beschriftung („Anlage 1: Arbeitsnachweis“) auf ein eigenes A4-Blatt gesetzt (bei Querformat quer). Anlagen werden pro Abrechnung in **IndexedDB** gespeichert (nur im Browser) und sind nach dem Neuladen wieder da. Sollte der Browser sie gelöscht haben, zeigt die App einen Hinweis zum erneuten Hochladen.
 - **Übersicht mit Kacheln**: Auftragnehmer, Projekt & Auftraggeber und je eine Kachel pro Abrechnung. Eine geöffnete Abrechnung enthält die Bereiche Rechnungsdaten, Leistungen & Beträge und Anlagen – jeweils eine eigene Ansicht mit „Zurück“, „Speichern“ und „Speichern & schließen“.
 - **Gruppenweises Speichern**: Auftragnehmer, Projekt und Abrechnung haben jeweils einen eigenen Speichern-Button (orangener Punkt = ungespeichert). `Cmd/Strg + S` speichert alles.
 - **Live-Vorschau** der befüllten Word-Vorlage.
-- **Backup** als JSON exportieren/importieren (Dialog „Vorlage & Backup“).
+- **Backup** als JSON exportieren/importieren (Dialog „Vorlage & Backup“), optional inklusive Anlagen. Dort steht auch, wie viel Speicher die Anlagen belegen.
 
 ## Entwicklung
 
@@ -78,4 +78,4 @@ Hinweise:
 - Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · Seitenaufteilung auf A4: eigene Logik (Vorschau und PDF nutzen dieselben Seiten) · PDF: html2canvas + jsPDF · Anlagen: pdf-lib · Editor: TipTap.
 - Die Rechnungsseiten im PDF sind **gerenderte Bilder** (2-fache Auflösung). Der Text ist daher nicht durchsuchbar/kopierbar. Angehängte PDF-Anlagen bleiben unverändert.
 - docx-preview stellt nicht jede Word-Funktion dar (z. B. Textfelder/Formen mit absoluter Position, komplexe Feldfunktionen). Für die Vorlage am besten Tabellen ohne Rahmen für das Layout verwenden.
-- Daten im `localStorage` sind an Browser + Domain gebunden. Beim Wechsel des Browsers/der Netlify-Domain per Backup übertragen.
+- Daten im `localStorage` (Stammdaten, Abrechnungen) und in IndexedDB (Anlagen) sind an Browser + Domain gebunden. Beim Wechsel des Browsers/der Netlify-Domain per Backup übertragen. Die App bittet den Browser, die Daten dauerhaft zu behalten (`navigator.storage.persist()`); Safari kann Website-Daten trotzdem nach längerer Nichtnutzung löschen.

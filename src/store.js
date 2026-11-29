@@ -4,6 +4,8 @@ const KEYS = {
   projects: 'rechnungstool:projects',
   invoices: 'rechnungstool:invoices',
   ui: 'rechnungstool:ui',
+  // Verzeichnis der in IndexedDB gespeicherten Anlagen (zum Erkennen fehlender Dateien)
+  attachmentIndex: 'rechnungstool:attachmentIndex',
 };
 
 export function load(group, fallback) {
