@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Rechnungstool</title>
+  <title>Daftar – Rechnungen aus deiner Word-Vorlage</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 </head>
 <body>
@@ -12,7 +12,8 @@
   <div class="splash" id="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title">
     <div class="splash-inner">
       <div class="splash-art" id="splash-art"></div>
-      <h1 id="splash-title">Rechnungstool</h1>
+      <h1 id="splash-title">Daftar</h1>
+      <p class="splash-name"><span lang="fa" dir="rtl">دفتر</span> · persisch-arabisch für „Rechnungsbuch“</p>
       <p class="splash-tagline">Aus deiner Word-Vorlage wird mit wenigen Klicks eine fertige Rechnung als PDF – direkt im Browser, ohne Server.</p>
       <button type="button" class="btn primary large" id="btn-start">Jetzt starten</button>
       <p class="splash-note">🔒 Alle Daten bleiben ausschließlich in diesem Browser.</p>
@@ -20,9 +21,9 @@
   </div>
 
   <header class="topbar">
-    <div class="brand">Rechnungstool</div>
+    <div class="brand">Daftar</div>
     <div class="topbar-actions">
-      <span class="privacy-note" title="Alle Daten bleiben in diesem Browser (localStorage). Es wird nichts an einen Server gesendet.">🔒 Daten nur lokal im Browser</span>
+      <button type="button" class="btn ghost privacy-btn" id="btn-privacy" title="Wo werden meine Daten gespeichert?"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Datenspeicherort</span></button>
       <button type="button" class="btn ghost icon-btn" id="btn-toggle-preview" aria-pressed="true" title="Vorschau ausblenden" hidden>
         <svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
@@ -356,6 +357,96 @@
 
       <div class="dlg-actions"><button class="btn primary" value="close">Schließen</button></div>
     </form>
+  </dialog>
+
+  <!-- ============ Dialog: Datenspeicherort ============ -->
+  <dialog id="dlg-privacy" class="privacy" aria-labelledby="privacy-title">
+    <div class="dlg privacy-dlg">
+      <div class="privacy-pages">
+        <!-- Seite 1 -->
+        <section class="privacy-page" data-page="1" aria-labelledby="privacy-title">
+          <div class="privacy-art" data-art="0"></div>
+          <div class="privacy-text">
+            <div class="privacy-head">
+              <span class="privacy-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+              <h2 id="privacy-title">Wo sind meine Daten?</h2>
+            </div>
+            <p class="privacy-lead">Alles, was du hier eingibst, bleibt <strong>auf diesem Gerät in diesem Browser</strong>. Es gibt kein Benutzerkonto, keine Cloud und keinen Server, der deine Daten bekommt.</p>
+            <h3>So funktioniert das</h3>
+            <p>Die Website liefert nur das Programm aus – ähnlich wie ein Buch, das du aufschlägst. Gerechnet, gespeichert und das PDF erstellt wird danach komplett in deinem Browser. Deine Eingaben verlassen dein Gerät dabei nicht.</p>
+          </div>
+        </section>
+
+        <!-- Seite 2 -->
+        <section class="privacy-page" data-page="2" hidden aria-labelledby="privacy-h2">
+          <div class="privacy-art" data-art="1"></div>
+          <div class="privacy-text">
+            <h2 id="privacy-h2">Zwei Speicherorte im Browser</h2>
+            <p>Dein Browser hält für jede Website zwei Ablagen bereit. Daftar nutzt beide:</p>
+            <div class="store-cards">
+              <div class="store-card">
+                <div class="store-title"><span class="store-emoji" aria-hidden="true">📒</span> Browser-Speicher <small>(„localStorage“)</small></div>
+                <p>Ein kleines Notizbuch. Hier stehen deine Stammdaten, Projekte, Abrechnungen und Einstellungen – reiner Text, nur wenige Kilobyte groß.</p>
+              </div>
+              <div class="store-card">
+                <div class="store-title"><span class="store-emoji" aria-hidden="true">🗄️</span> Browser-Datenbank <small>(„IndexedDB“)</small></div>
+                <p>Ein größerer Ablageschrank für Dateien. Hier liegen deine Anlagen, also die hochgeladenen PDFs und Fotos, z. B. der Arbeitsnachweis.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Seite 3 -->
+        <section class="privacy-page" data-page="3" hidden aria-labelledby="privacy-h3">
+          <div class="privacy-art" data-art="2"></div>
+          <div class="privacy-text">
+            <h2 id="privacy-h3">Warum kann niemand anderes darauf zugreifen?</h2>
+            <ul class="privacy-list">
+              <li><strong>Jede Website hat ihr eigenes, verschlossenes Fach.</strong> Browser trennen die Speicher verschiedener Websites strikt voneinander. Eine andere Website kann deine Daten nicht lesen – auch nicht, wenn sie im Tab daneben geöffnet ist.</li>
+              <li><strong>Es wird nichts übertragen.</strong> Die App schickt deine Eingaben an keinen Server. Ihre Sicherheitsregeln verbieten dem Browser sogar technisch, Daten an fremde Adressen zu senden.</li>
+              <li><strong>Auch wir sehen nichts.</strong> Weil nichts übertragen wird, gibt es nirgendwo eine Kopie deiner Daten – außer auf deinem Gerät.</li>
+            </ul>
+            <p class="privacy-note-box">Gut zu wissen: Wer dein Gerät mit deinem Benutzerkonto benutzt, kann die App öffnen und die Daten sehen – genau wie deine anderen Dateien. Schütze dein Gerät deshalb mit einem Passwort.</p>
+          </div>
+        </section>
+
+        <!-- Seite 4 -->
+        <section class="privacy-page" data-page="4" hidden aria-labelledby="privacy-h4">
+          <div class="privacy-art" data-art="3"></div>
+          <div class="privacy-text">
+            <h2 id="privacy-h4">Warum Backups wichtig sind</h2>
+            <p>Da es keine Kopie in der Cloud gibt, sind deine Daten weg, wenn sie aus dem Browser verschwinden. Das kann passieren, wenn …</p>
+            <ul class="privacy-list compact">
+              <li>du im Browser „Verlauf“ oder „Cookies und Website-Daten“ löschst,</li>
+              <li>du einen anderen Browser oder einen neuen Computer verwendest,</li>
+              <li>du ein privates bzw. Inkognito-Fenster nutzt (dort wird beim Schließen alles gelöscht),</li>
+              <li>der Browser bei Speichermangel oder nach längerer Nichtnutzung aufräumt (z. B. Safari).</li>
+            </ul>
+            <div class="backup-box">
+              <div>
+                <strong>Lade regelmäßig ein Backup herunter</strong> und lege die Datei sicher ab, z. B. in deinem Cloud-Ordner oder auf einem USB-Stick. Mit „Backup importieren“ holst du später alles zurück – auch auf einem anderen Gerät.
+                <p class="backup-status" id="privacy-status"></p>
+              </div>
+              <button type="button" class="btn primary" id="btn-privacy-backup">Backup jetzt herunterladen</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="privacy-footer">
+        <div class="privacy-dots" role="tablist" aria-label="Seiten">
+          <button type="button" class="dot active" data-goto="1" aria-label="Seite 1: Wo sind meine Daten?"></button>
+          <button type="button" class="dot" data-goto="2" aria-label="Seite 2: Zwei Speicherorte"></button>
+          <button type="button" class="dot" data-goto="3" aria-label="Seite 3: Zugriffsschutz"></button>
+          <button type="button" class="dot" data-goto="4" aria-label="Seite 4: Backups"></button>
+        </div>
+        <span class="privacy-nav">
+          <button type="button" class="btn ghost" id="privacy-close">Schließen</button>
+          <button type="button" class="btn ghost" id="privacy-back" hidden>Zurück</button>
+          <button type="button" class="btn primary" id="privacy-next">Weiter</button>
+        </span>
+      </div>
+    </div>
   </dialog>
 
   <!-- ============ Dialog: Anlage hinzufügen ============ -->

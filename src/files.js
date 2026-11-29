@@ -1,6 +1,6 @@
 // Dauerhafte Ablage der Anlagen (PDFs, Bilder) in IndexedDB – ausschließlich im Browser.
 // Zwei Stores: „meta“ (klein, oft geändert: Bezeichnung, Reihenfolge) und „files“ (die Datei selbst).
-const DB_NAME = 'rechnungstool';
+const DB_NAME = 'rechnungstool'; // interner Name – nicht ändern, sonst sind gespeicherte Anlagen weg
 const DB_VERSION = 1;
 
 let dbPromise = null;

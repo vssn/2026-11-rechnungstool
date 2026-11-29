@@ -1,4 +1,7 @@
-# Rechnungstool
+# Daftar
+
+*دفتر – persisch-arabisch für „Rechnungsbuch“.*
+
 
 Rein clientseitige Web-App, die aus einer Word-Vorlage (`.docx`) eine fertige Rechnungs-PDF erzeugt.
 Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf Netlify wird nur die statische Seite ausgeliefert.

@@ -425,7 +425,7 @@ export async function buildPdf({ templateBuf, data, scopeHtml, attachments = [] 
       const canvas = await html2canvas(page, { scale: 2, backgroundColor: '#ffffff', logging: false });
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, wMm, hMm, undefined, 'FAST');
     }
-    pdf.setProperties({ title: `Rechnung ${data.rechnungsnummer || ''}`.trim(), creator: 'Rechnungstool' });
+    pdf.setProperties({ title: `Rechnung ${data.rechnungsnummer || ''}`.trim(), creator: 'Daftar' });
     const bytes = new Uint8Array(pdf.output('arraybuffer'));
     return appendAttachments(bytes, attachments);
   } finally {

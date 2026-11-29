@@ -3,7 +3,7 @@ import * as store from './store.js';
 import * as files from './files.js';
 import { createEditor } from './editor.js';
 import { getDefaultTemplate, renderPages, renderAttachmentPreviews, buildPdf } from './render.js';
-import { heroIllustration, introStep1, introStep2 } from './illustration.js';
+import { heroIllustration, introStep1, introStep2, privacyArt } from './illustration.js';
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -1509,9 +1509,10 @@ const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
-$('#btn-export').addEventListener('click', async () => {
+/** Backup als JSON herunterladen (optional inkl. Anlagen) und den Zeitpunkt merken. */
+async function exportBackup(withAttachments) {
   const data = store.exportAll();
-  if ($('#export-with-attachments').checked) {
+  if (withAttachments) {
     data.attachments = [];
     for (const [invoiceId, list] of state.attachments) {
       for (const [i, a] of list.filter((x) => !x.missing).entries()) {
@@ -1522,9 +1523,77 @@ $('#btn-export').addEventListener('click', async () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `rechnungstool-backup-${todayIso()}.json`;
+  a.download = `daftar-backup-${todayIso()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  store.save('lastBackup', new Date().toISOString());
+  toast('Backup heruntergeladen – bitte sicher ablegen.');
+}
+$('#btn-export').addEventListener('click', () => exportBackup($('#export-with-attachments').checked));
+
+// ---------------------------------------------------------------------------
+// Dialog: Datenspeicherort
+// ---------------------------------------------------------------------------
+const privacyDlg = $('#dlg-privacy');
+
+function updatePrivacyStatus() {
+  const saved = [...state.attachments.values()].flat().filter((a) => a.saved);
+  const bytes = saved.reduce((n, a) => n + a.file.size, 0);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const last = store.load('lastBackup', null);
+  const days = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86400000) : null;
+  const el = $('#privacy-status');
+  el.textContent = `Gespeichert: ${plural(state.projects.length, 'Projekt', 'Projekte')}, `
+    + `${plural(state.invoices.length, 'Abrechnung', 'Abrechnungen')}, ${plural(saved.length, 'Anlage', 'Anlagen')}`
+    + `${saved.length ? ` (${fileSize(bytes)})` : ''}. `
+    + (last
+      ? `Letztes Backup: ${fmtDate(last.slice(0, 10))}${days > 0 ? ` (vor ${plural(days, 'Tag', 'Tagen')})` : ' (heute)'}.`
+      : 'Es wurde noch kein Backup heruntergeladen.');
+  el.classList.toggle('warn', !last || days > 30);
+}
+
+$$('.privacy-art', privacyDlg).forEach((el) => { el.innerHTML = privacyArt[Number(el.dataset.art)]; });
+const PRIVACY_PAGES = 4;
+let privacyPage = 1;
+
+function showPrivacyPage(n, { focus = false } = {}) {
+  const dir = n < privacyPage ? 'back' : 'forward';
+  privacyPage = Math.min(Math.max(1, n), PRIVACY_PAGES);
+  $$('.privacy-page', privacyDlg).forEach((el) => {
+    const on = Number(el.dataset.page) === privacyPage;
+    el.hidden = !on;
+    el.classList.toggle('from-back', on && dir === 'back');
+  });
+  $$('.privacy-dots .dot', privacyDlg).forEach((d, i) => {
+    d.classList.toggle('active', i === privacyPage - 1);
+    d.setAttribute('aria-selected', String(i === privacyPage - 1));
+  });
+  $('#privacy-back').hidden = privacyPage === 1;
+  $('#privacy-next').textContent = privacyPage === PRIVACY_PAGES ? 'Fertig' : 'Weiter';
+  if (focus) $(`.privacy-page[data-page="${privacyPage}"] h2`, privacyDlg)?.focus({ preventScroll: true });
+}
+
+$('#btn-privacy').addEventListener('click', () => {
+  updatePrivacyStatus();
+  showPrivacyPage(1);
+  privacyDlg.showModal();
+  $('#privacy-next').focus();
+});
+$('#privacy-next').addEventListener('click', () => {
+  if (privacyPage === PRIVACY_PAGES) privacyDlg.close();
+  else showPrivacyPage(privacyPage + 1);
+});
+$('#privacy-back').addEventListener('click', () => showPrivacyPage(privacyPage - 1));
+$('#privacy-close').addEventListener('click', () => privacyDlg.close());
+$$('.privacy-dots .dot', privacyDlg).forEach((d) => d.addEventListener('click', () => showPrivacyPage(Number(d.dataset.goto))));
+privacyDlg.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === 'ArrowRight' && privacyPage < PRIVACY_PAGES) { e.preventDefault(); showPrivacyPage(privacyPage + 1); }
+  if (e.key === 'ArrowLeft' && privacyPage > 1) { e.preventDefault(); showPrivacyPage(privacyPage - 1); }
+});
+$('#btn-privacy-backup').addEventListener('click', async () => {
+  await exportBackup(true);
+  updatePrivacyStatus();
 });
 
 async function importBackupFile(e) {

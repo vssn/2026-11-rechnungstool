@@ -6,6 +6,8 @@ const KEYS = {
   ui: 'rechnungstool:ui',
   // Verzeichnis der in IndexedDB gespeicherten Anlagen (zum Erkennen fehlender Dateien)
   attachmentIndex: 'rechnungstool:attachmentIndex',
+  // Zeitpunkt des letzten Backup-Exports
+  lastBackup: 'rechnungstool:lastBackup',
 };
 
 export function load(group, fallback) {
@@ -35,7 +37,7 @@ export function wipe() {
 
 export function exportAll() {
   return {
-    app: 'rechnungstool',
+    app: 'rechnungstool', // interne Kennung – bleibt für ältere Backups gleich
     version: 1,
     exportedAt: new Date().toISOString(),
     contractor: load('contractor', {}),

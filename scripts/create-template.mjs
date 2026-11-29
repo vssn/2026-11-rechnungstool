@@ -111,7 +111,7 @@ const footer = new Footer({
 });
 
 const doc = new Document({
-  creator: 'Rechnungstool',
+  creator: 'Daftar',
   title: 'Rechnungsvorlage',
   styles: { default: { document: { run: { font: FONT, size: 20 } } } },
   sections: [{
