@@ -19,6 +19,7 @@
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
     "pizzip": "^3.3.0"
   },
   "devDependencies": {

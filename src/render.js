@@ -3,7 +3,7 @@ import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { renderAsync } from 'docx-preview';
 
-const SCOPE_TOKEN = '§§LEISTUNGEN§§';
+export const SCOPE_TOKEN = '§§LEISTUNGEN§§';
 const DEFAULT_TEMPLATE_URL = '/vorlage.docx';
 
 let defaultTemplate = null;
@@ -28,8 +28,11 @@ function describeTemplateError(e) {
   return e?.message || String(e);
 }
 
-/** Setzt die Platzhalter der Vorlage ein und liefert die fertige DOCX als Blob. */
-export function fillTemplate(templateBuf, data) {
+/**
+ * Setzt die Platzhalter der Vorlage ein und liefert das ZIP-Objekt der DOCX.
+ * Der Leistungs-Platzhalter wird durch SCOPE_TOKEN ersetzt (später durch HTML bzw. Word-XML).
+ */
+export function fillTemplateZip(templateBuf, data) {
   let doc;
   try {
     const zip = new PizZip(templateBuf);
@@ -43,7 +46,12 @@ export function fillTemplate(templateBuf, data) {
   } catch (e) {
     throw new Error(describeTemplateError(e));
   }
-  return doc.getZip().generate({
+  return doc.getZip();
+}
+
+/** Setzt die Platzhalter der Vorlage ein und liefert die fertige DOCX als Blob. */
+export function fillTemplate(templateBuf, data) {
+  return fillTemplateZip(templateBuf, data).generate({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   });
@@ -232,7 +240,7 @@ export async function renderPages(target, { templateBuf, data, scopeHtml }) {
 }
 
 /** Bilddatei (beliebiges Browserformat) in PNG/JPEG-Bytes für pdf-lib umwandeln. */
-async function imageForPdf(file) {
+export async function imageForPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (file.type === 'image/png') return { bytes, kind: 'png' };
   if (file.type === 'image/jpeg') return { bytes, kind: 'jpg' };
@@ -255,7 +263,7 @@ const ATT_MARGIN_MM = 12; // Rand rundum
 const ATT_CAPTION_MM = 8; // Platz für die Beschriftung oben
 const A4_MM = [210, 297];
 
-const attachmentCaption = (att, n, page, pages) => {
+export const attachmentCaption = (att, n, page, pages) => {
   const base = `Anlage ${n}: ${att.label || att.file.name}`;
   return pages > 1 ? `${base} (Seite ${page} von ${pages})` : base;
 };

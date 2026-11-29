@@ -706,6 +706,7 @@ $('#btn-delete-invoice').addEventListener('click', () => deleteInvoice());
 const ICONS = {
   copy: '<path d="M9 9h10v10H9z"/><path d="M5 15V5h10"/>',
   pdf: '<path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 19h14"/>',
+  word: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 12l1.2 5 1.3-3.5 1.3 3.5 1.2-5"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
 };
 const invoiceMenu = document.createElement('div');
@@ -731,6 +732,7 @@ function openInvoiceMenu(trigger, id) {
   const items = [
     { label: 'Duplizieren', icon: 'copy', run: () => duplicateInvoice(id) },
     { label: 'PDF herunterladen', icon: 'pdf', run: () => { if (selectInvoice(id)) downloadPdf(); } },
+    { label: 'Word herunterladen (.docx)', icon: 'word', run: () => { if (selectInvoice(id)) downloadDocx(); } },
     { sep: true },
     { label: 'Rechnung löschen', icon: 'trash', danger: true, run: () => deleteInvoice(id) },
   ];
@@ -1371,11 +1373,13 @@ function schedulePreview(delay) {
 }
 
 function fitPreview() {
-  const sec = previewEl.querySelector('.rt-page');
-  if (!sec) return;
+  const pages = [...previewEl.querySelectorAll('.rt-page')];
+  if (!pages.length) return;
   previewEl.style.zoom = '1';
   const avail = previewEl.parentElement.clientWidth - 32;
-  const z = Math.min(1, avail / sec.offsetWidth);
+  // Breiteste Seite zählt (Querformat-Seiten sind breiter als Hochformat)
+  const widest = Math.max(...pages.map((p) => p.offsetWidth));
+  const z = Math.min(1, avail / widest);
   previewEl.style.zoom = String(z);
 }
 new ResizeObserver(debounce(fitPreview, 100)).observe($('.preview-scroll'));
@@ -1385,37 +1389,49 @@ new ResizeObserver(debounce(fitPreview, 100)).observe($('.preview-scroll'));
 // ---------------------------------------------------------------------------
 const safeName = (s) => (s || '').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '');
 
-async function downloadPdf() {
+const DOWNLOADS = {
+  pdf: { label: 'PDF', ext: 'pdf', busy: 'PDF wird erstellt …' },
+  docx: { label: 'Word-Datei', ext: 'docx', busy: 'Word-Datei wird erstellt …' },
+};
+
+/** Abrechnung als PDF oder Word (.docx) herunterladen – jeweils inkl. Anlagen. */
+async function downloadDocument(kind = 'pdf') {
+  const cfg = DOWNLOADS[kind];
   if (!currentInvoice()) { toast('Bitte zuerst eine Abrechnung auswählen.', 'error'); return; }
   const busy = $('#busy');
+  $('#busy-text').textContent = cfg.busy;
   busy.hidden = false;
   try {
     const data = buildData();
-    const bytes = await buildPdf({
-      templateBuf: await getTemplate(),
-      data,
-      scopeHtml: editor.getHTML(),
-      attachments: usableAttachments(),
-    });
-    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const input = { templateBuf: await getTemplate(), data, scopeHtml: editor.getHTML(), attachments: usableAttachments() };
+    let blob;
+    if (kind === 'docx') {
+      const { buildDocx } = await import('./docx-export.js');
+      blob = await buildDocx(input);
+    } else {
+      blob = new Blob([await buildPdf(input)], { type: 'application/pdf' });
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Rechnung_${safeName(data.rechnungsnummer) || 'ohne-Nummer'}${data.ag_name ? `_${safeName(data.ag_name)}` : ''}.pdf`;
+    a.download = `Rechnung_${safeName(data.rechnungsnummer) || 'ohne-Nummer'}${data.ag_name ? `_${safeName(data.ag_name)}` : ''}.${cfg.ext}`;
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    if (Object.values(state.dirty).some(Boolean)) toast('PDF erstellt – Hinweis: Es gibt noch ungespeicherte Änderungen.');
-    else toast('PDF erstellt');
+    if (Object.values(state.dirty).some(Boolean)) toast(`${cfg.label} erstellt – Hinweis: Es gibt noch ungespeicherte Änderungen.`);
+    else toast(`${cfg.label} erstellt`);
   } catch (e) {
     console.error(e);
-    toast(`PDF konnte nicht erstellt werden: ${e.message}`, 'error');
+    toast(`${cfg.label} konnte nicht erstellt werden: ${e.message}`, 'error');
   } finally {
     busy.hidden = true;
   }
 }
+const downloadPdf = () => downloadDocument('pdf');
+const downloadDocx = () => downloadDocument('docx');
 $$('.js-pdf').forEach((b) => b.addEventListener('click', downloadPdf));
+$$('.js-docx').forEach((b) => b.addEventListener('click', downloadDocx));
 
 // ---------------------------------------------------------------------------
 // Dialog: Vorlage & Backup

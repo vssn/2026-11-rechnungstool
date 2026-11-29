@@ -13,6 +13,7 @@ Es gibt **kein Backend**: Alle Daten bleiben im `localStorage` des Browsers, auf
 - **Übersicht mit Kacheln**: Auftragnehmer, Projekt & Auftraggeber und je eine Kachel pro Abrechnung. Eine geöffnete Abrechnung enthält die Bereiche Rechnungsdaten, Leistungen & Beträge und Anlagen – jeweils eine eigene Ansicht mit „Zurück“, „Speichern“ und „Speichern & schließen“.
 - **Gruppenweises Speichern**: Auftragnehmer, Projekt und Abrechnung haben jeweils einen eigenen Speichern-Button (orangener Punkt = ungespeichert). `Cmd/Strg + S` speichert alles.
 - **Live-Vorschau** der befüllten Word-Vorlage.
+- **Download als PDF oder Word (.docx)**: Die Word-Datei ist bearbeitbar – der Leistungsumfang wird als echte Word-Absätze, -Listen und -Tabellen eingefügt (Kopfzeilen von Tabellen wiederholen sich auf Folgeseiten). Anlagen kommen als Bilder auf eigene Seiten (bei Querformat in einem Querformat-Abschnitt); PDF-Anlagen werden dafür mit pdf.js in Bilder (ca. 150 dpi) umgewandelt.
 - **Backup** als JSON exportieren/importieren (Dialog „Vorlage & Backup“), optional inklusive Anlagen. Dort steht auch, wie viel Speicher die Anlagen belegen.
 
 ## Entwicklung
@@ -75,7 +76,7 @@ Hinweise:
 
 ## Technik & Grenzen
 
-- Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · Seitenaufteilung auf A4: eigene Logik (Vorschau und PDF nutzen dieselben Seiten) · PDF: html2canvas + jsPDF · Anlagen: pdf-lib · Editor: TipTap.
+- Befüllen: [docxtemplater](https://docxtemplater.com) · Darstellung: [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) · Seitenaufteilung auf A4: eigene Logik (Vorschau und PDF nutzen dieselben Seiten) · PDF: html2canvas + jsPDF · Anlagen: pdf-lib · Word-Export: eigene HTML→OOXML-Umsetzung, PDF-Anlagen als Bilder via pdf.js · Editor: TipTap.
 - Die Rechnungsseiten im PDF sind **gerenderte Bilder** (2-fache Auflösung). Der Text ist daher nicht durchsuchbar/kopierbar. Angehängte PDF-Anlagen bleiben unverändert.
 - docx-preview stellt nicht jede Word-Funktion dar (z. B. Textfelder/Formen mit absoluter Position, komplexe Feldfunktionen). Für die Vorlage am besten Tabellen ohne Rahmen für das Layout verwenden.
 - Daten im `localStorage` (Stammdaten, Abrechnungen) und in IndexedDB (Anlagen) sind an Browser + Domain gebunden. Beim Wechsel des Browsers/der Netlify-Domain per Backup übertragen. Die App bittet den Browser, die Daten dauerhaft zu behalten (`navigator.storage.persist()`); Safari kann Website-Daten trotzdem nach längerer Nichtnutzung löschen.

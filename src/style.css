@@ -595,3 +595,6 @@ dialog.upload { max-width: 560px; }
 .att-item.missing .name { white-space: normal; color: #9a5a1c; }
 .unsaved-badge { color: #b5651d; font-weight: 600; }
 .backup-check { margin: 6px 0 8px; }
+
+/* Seiten unterschiedlicher Breite (Hoch-/Querformat) mittig untereinander */
+.preview { display: flex; flex-direction: column; align-items: center; }
