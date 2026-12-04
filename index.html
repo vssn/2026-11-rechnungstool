@@ -257,6 +257,7 @@
             <div class="editor-head">
               <span class="label">Leistungsumfang <small>(Freitext und/oder Tabelle)</small></span>
               <span class="editor-tpl">
+                <button type="button" class="btn small ghost" id="btn-scope-import" title="Leistungsteil aus einer bestehenden Word-Rechnung (.docx) übernehmen">Aus Word importieren</button>
                 <button type="button" class="btn small ghost" id="btn-scope-load" title="Leistungsumfang aus der Projektvorlage übernehmen">Projektvorlage laden</button>
                 <button type="button" class="btn small ghost" id="btn-scope-store" title="Aktuellen Leistungsumfang als Vorlage im Projekt speichern">Als Projektvorlage speichern</button>
               </span>
@@ -444,6 +445,51 @@
           <button type="button" class="btn ghost" id="privacy-close">Schließen</button>
           <button type="button" class="btn ghost" id="privacy-back" hidden>Zurück</button>
           <button type="button" class="btn primary" id="privacy-next">Weiter</button>
+        </span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============ Dialog: Leistungsteil aus Word importieren ============ -->
+  <dialog id="dlg-import" class="import" aria-labelledby="import-title">
+    <div class="dlg">
+      <div class="intro-steps" aria-hidden="true"><span class="dot active"></span><span class="dot"></span></div>
+      <div class="import-step" data-step="1">
+        <h2 id="import-title">Aus Word importieren</h2>
+        <p>Lade eine bestehende Rechnung als Word-Datei (.docx) hoch. Im nächsten Schritt wählst du den Bereich mit den Leistungen aus.</p>
+        <label class="dropzone big" id="import-drop">
+          <input type="file" id="import-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 12l1.2 5 1.3-3.5 1.3 3.5 1.2-5"/></svg>
+          <strong>Word-Datei hierher ziehen</strong>
+          <span>oder <u>vom Computer auswählen</u></span>
+        </label>
+        <p class="hint">Ältere .doc-Dateien bitte vorher in Word als .docx speichern.</p>
+      </div>
+      <div class="import-step" data-step="2" hidden>
+        <h2>Leistungsbereich wählen</h2>
+        <p class="import-file" id="import-file"></p>
+        <p class="import-hint" id="import-hint"></p>
+        <div class="import-grid">
+          <div>
+            <div class="import-col-title">Dokument</div>
+            <ol class="import-blocks" id="import-blocks"></ol>
+          </div>
+          <div>
+            <div class="import-col-title">So wird es übernommen</div>
+            <div class="import-preview tiptap" id="import-preview"></div>
+          </div>
+        </div>
+        <div class="import-options">
+          <label class="check"><input type="radio" name="import-mode" value="replace" checked /> Leistungsumfang ersetzen</label>
+          <label class="check"><input type="radio" name="import-mode" value="append" /> Am Ende anhängen</label>
+          <label class="check" id="import-data-wrap" hidden><input type="checkbox" id="import-data" checked /> Auch Rechnungsdaten übernehmen <small id="import-data-info"></small></label>
+        </div>
+      </div>
+      <div class="dlg-actions spread">
+        <button type="button" class="btn ghost" id="import-cancel">Abbrechen</button>
+        <span>
+          <button type="button" class="btn ghost" id="import-back" hidden>Zurück</button>
+          <button type="button" class="btn primary" id="import-ok" hidden>Übernehmen</button>
         </span>
       </div>
     </div>

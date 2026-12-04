@@ -682,3 +682,48 @@ dialog.privacy p { color: var(--text); line-height: 1.55; }
 .splash-name { margin: -2px 0 0; font-size: 14px; color: #8a7fb0; animation: rt-reveal .7s .15s ease both; }
 .splash-name span { font-size: 18px; margin-right: 2px; }
 @media (prefers-reduced-motion: reduce) { .splash-name { animation: none; } }
+
+/* ---------- Dialog: Leistungsteil aus Word importieren ---------- */
+dialog.import { max-width: 980px; }
+dialog.import .dlg { max-height: calc(100vh - 32px); overflow-y: auto; }
+.import-step:not([hidden]) { animation: rt-reveal .25s ease both; }
+.import-file { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+.import-hint { background: var(--mint); border: 1px solid var(--mint-strong); border-radius: 8px; padding: 8px 12px; margin: 6px 0 12px; color: var(--text) !important; font-size: 13px; }
+.import-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 760px) { .import-grid { grid-template-columns: 1fr; } }
+.import-col-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.import-blocks {
+  list-style: none; margin: 0; padding: 4px; max-height: min(48vh, 440px); overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd;
+}
+.import-blocks li {
+  display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  border-left: 3px solid transparent; font-size: 13px; line-height: 1.4;
+}
+.import-blocks li:hover { background: var(--lavender); }
+.import-blocks li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.import-blocks li.sel { background: var(--mint); border-left-color: #3f9a73; }
+.import-blocks li.first { border-top-left-radius: 0; }
+.import-blocks li.empty .txt { color: #a0a6b3; font-style: italic; }
+.import-blocks li.empty { padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+.import-blocks .badge {
+  flex: none; font-size: 10px; font-weight: 700; color: var(--muted); background: #fff; border: 1px solid var(--line);
+  border-radius: 4px; padding: 1px 5px; min-width: 22px; text-align: center;
+}
+.import-blocks li.table .badge { color: #3e6fa3; border-color: var(--sky-strong); background: var(--sky); }
+.import-blocks .txt { min-width: 0; overflow-wrap: anywhere; }
+.import-preview {
+  max-height: min(48vh, 440px); overflow-y: auto; border: 1px solid var(--mint-strong); border-radius: 10px;
+  padding: 10px 12px; background: #fff; font-size: 13px;
+}
+.import-preview p { margin: 0 0 6px; }
+.import-preview .muted { color: var(--muted); font-style: italic; }
+.import-preview table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+.import-preview td, .import-preview th { border: 1px solid #c9ced8; padding: 3px 6px; vertical-align: top; }
+.import-preview th { background: #f3f5f8; text-align: left; }
+.import-preview td p, .import-preview th p { margin: 0; }
+.import-preview ul, .import-preview ol { padding-left: 22px; margin: 0 0 6px; }
+.import-options { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
+.import-options .check { margin: 0; }
+#btn-scope-import { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .import-step:not([hidden]) { animation: none; } }

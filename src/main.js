@@ -787,6 +787,139 @@ document.addEventListener('pointerdown', (e) => {
 window.addEventListener('resize', () => closeInvoiceMenu());
 document.addEventListener('scroll', () => closeInvoiceMenu(), true);
 
+// ---------------------------------------------------------------------------
+// Leistungsteil aus einer Word-Rechnung importieren
+// ---------------------------------------------------------------------------
+const importDlg = $('#dlg-import');
+const imp = { parsed: null, start: null, end: null, picking: false, html: '' };
+
+function showImportStep(n) {
+  $$('.import-step', importDlg).forEach((el) => { el.hidden = Number(el.dataset.step) !== n; });
+  $$('.intro-steps .dot', importDlg).forEach((d, i) => d.classList.toggle('active', i === n - 1));
+  $('#import-back').hidden = n === 1;
+  $('#import-ok').hidden = n === 1;
+}
+
+function openImport(file) {
+  if (!currentInvoice()) return;
+  Object.assign(imp, { parsed: null, start: null, end: null, picking: false, html: '' });
+  showImportStep(1);
+  importDlg.showModal();
+  if (file) loadImportFile(file);
+}
+
+async function loadImportFile(file) {
+  if (!/\.docx$/i.test(file.name) && !file.type.includes('wordprocessingml')) {
+    toast(/\.doc$/i.test(file.name) ? 'Bitte die .doc-Datei vorher in Word als .docx speichern.' : 'Bitte eine Word-Datei (.docx) wählen.', 'error');
+    return;
+  }
+  try {
+    const { readDocx } = await import('./docx-import.js');
+    imp.parsed = await readDocx(file);
+  } catch (e) {
+    console.error(e);
+    toast(e.message, 'error');
+    return;
+  }
+  if (!imp.parsed.blocks.length) { toast('Das Dokument enthält keinen Text.', 'error'); return; }
+  const s = imp.parsed.suggestion;
+  imp.start = s?.start ?? null;
+  imp.end = s?.end ?? null;
+  imp.picking = false;
+  $('#import-file').textContent = `${file.name} · ${imp.parsed.blocks.length} Blöcke`;
+  const d = imp.parsed.data;
+  $('#import-data-wrap').hidden = !d;
+  if (d) $('#import-data-info').textContent = `(Nr. ${d.nummer || '–'}${d.datum ? `, ${fmtDate(d.datum)}` : ''}${d.netto ? `, ${eur.format(Number(d.netto) || 0)} netto` : ''})`;
+  renderImportBlocks();
+  showImportStep(2);
+  importDlg.querySelector('.import-blocks .sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+function importHint() {
+  const s = imp.parsed?.suggestion;
+  if (imp.picking) return 'Jetzt auf den letzten Block des Leistungsteils klicken.';
+  if (imp.start == null) return 'Klicke auf den ersten Block des Leistungsteils.';
+  const n = imp.end - imp.start + 1;
+  const what = `${n} ${n === 1 ? 'Block' : 'Blöcke'} ausgewählt.`;
+  if (s && s.start === imp.start && s.end === imp.end) {
+    if (s.source === 'marker') return `Mit Daftar erstellte Datei erkannt – der Leistungsbereich ist exakt markiert. ${what}`;
+    if (s.source === 'heuristic') return `Vorschlag: alles nach „${s.from}“ bis vor die Summen. ${what} Zum Ändern auf den ersten Block klicken.`;
+    if (s.source === 'table') return `Vorschlag: die erste Tabelle. ${what} Zum Ändern auf den ersten Block klicken.`;
+  }
+  return `${what} Zum Ändern erneut auf den ersten Block klicken.`;
+}
+
+function renderImportBlocks() {
+  const ol = $('#import-blocks');
+  ol.replaceChildren(...imp.parsed.blocks.map((b, i) => {
+    const li = document.createElement('li');
+    const inRange = imp.start != null && i >= imp.start && i <= (imp.end ?? imp.start);
+    li.className = `${b.kind}${inRange ? ' sel' : ''}${i === imp.start ? ' first' : ''}${i === imp.end ? ' last' : ''}${b.kind === 'p' && !b.text ? ' empty' : ''}`;
+    li.tabIndex = 0;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = b.kind === 'table' ? `Tabelle ${b.rows}×${b.cols}` : b.heading ? 'Überschrift' : b.list ? (b.list === 'bullet' ? '• Liste' : '1. Liste') : b.tabs ? '⇥ Spalten' : '¶';
+    const text = document.createElement('span');
+    text.className = 'txt';
+    text.textContent = b.text ? (b.text.length > 140 ? `${b.text.slice(0, 140)} …` : b.text) : '(leerer Absatz)';
+    li.append(badge, text);
+    const pick = () => {
+      if (!imp.picking) { imp.start = i; imp.end = i; imp.picking = true; }
+      else { imp.end = Math.max(i, imp.start); imp.start = Math.min(i, imp.start); imp.picking = false; }
+      renderImportBlocks();
+    };
+    li.addEventListener('click', pick);
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    return li;
+  }));
+  $('#import-hint').textContent = importHint();
+  updateImportPreview();
+}
+
+async function updateImportPreview() {
+  const box = $('#import-preview');
+  if (imp.start == null) { imp.html = ''; box.innerHTML = '<p class="muted">Noch kein Bereich gewählt.</p>'; $('#import-ok').disabled = true; return; }
+  const { blocksRangeToHtml } = await import('./docx-import.js');
+  imp.html = blocksRangeToHtml(imp.parsed, imp.start, imp.end ?? imp.start);
+  box.innerHTML = imp.html || '<p class="muted">Der gewählte Bereich enthält keinen Text.</p>';
+  $('#import-ok').disabled = !imp.html;
+}
+
+function applyImport() {
+  if (!imp.html) return;
+  const mode = importDlg.querySelector('input[name="import-mode"]:checked')?.value;
+  const current = editor.getHTML();
+  editor.setHTML(mode === 'append' && current ? current + imp.html : imp.html);
+  let dataApplied = false;
+  const d = imp.parsed.data;
+  if (d && !$('#import-data-wrap').hidden && $('#import-data').checked) {
+    for (const [k, v] of Object.entries(d)) {
+      const el = forms.invoice.elements[k];
+      if (el && v !== '') { el.value = v; dataApplied = true; }
+    }
+  }
+  setDirty('invoice', true);
+  updateTotals();
+  updateSummaries();
+  schedulePreview();
+  importDlg.close();
+  toast(dataApplied ? 'Leistungsteil und Rechnungsdaten übernommen – bitte prüfen und speichern.' : 'Leistungsteil übernommen – bitte prüfen und speichern.');
+}
+
+$('#btn-scope-import').addEventListener('click', () => openImport());
+$('#import-input').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) loadImportFile(f); });
+$('#import-ok').addEventListener('click', applyImport);
+$('#import-back').addEventListener('click', () => showImportStep(1));
+$('#import-cancel').addEventListener('click', () => importDlg.close());
+const importDrop = $('#import-drop');
+importDrop.addEventListener('dragover', (e) => { e.preventDefault(); importDrop.classList.add('over'); });
+importDrop.addEventListener('dragleave', () => importDrop.classList.remove('over'));
+importDrop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  importDrop.classList.remove('over');
+  if (e.dataTransfer.files[0]) loadImportFile(e.dataTransfer.files[0]);
+});
+
 // Leistungsumfang als Projektvorlage
 $('#btn-scope-store').addEventListener('click', () => {
   const p = currentProject();
@@ -1403,7 +1536,7 @@ async function downloadDocument(kind = 'pdf') {
   busy.hidden = false;
   try {
     const data = buildData();
-    const input = { templateBuf: await getTemplate(), data, scopeHtml: editor.getHTML(), attachments: usableAttachments() };
+    const input = { templateBuf: await getTemplate(), data, scopeHtml: editor.getHTML(), attachments: usableAttachments(), invoice: readForm(forms.invoice) };
     let blob;
     if (kind === 'docx') {
       const { buildDocx } = await import('./docx-export.js');

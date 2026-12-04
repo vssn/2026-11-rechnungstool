@@ -6,6 +6,7 @@
 // - Anlagen kommen als Bilder auf eigene Seiten (eigener Abschnitt, bei Querformat quer).
 //   PDF-Anlagen werden dafür mit pdf.js in Bilder umgewandelt.
 import { fillTemplateZip, SCOPE_TOKEN, imageForPdf, attachmentCaption } from './render.js';
+import { MARKER, DATA_PREFIX } from './docx-import.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
@@ -14,6 +15,41 @@ const CT_NUMBERING = 'application/vnd.openxmlformats-officedocument.wordprocessi
 const BORDER = '9AA0AA';
 const HEADER_FILL = 'F1F2F4';
 const EMU_PER_TWIP = 635;
+const REL_CUSTOM = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties';
+const CT_CUSTOM = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
+const CUSTOM_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
+const VT_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
+/** Felder der Abrechnung, die für einen späteren Import in die Word-Datei geschrieben werden. */
+const DATA_FIELDS = ['nummer', 'datum', 'von', 'bis', 'stunden', 'stundensatz', 'netto', 'ustSatz', 'zahlungsziel', 'hinweis'];
+
+/** Abrechnungsdaten als benutzerdefinierte Dokumenteigenschaften („Daftar.nummer“ …) ablegen. */
+function addCustomProperties(zip, invoice) {
+  const path = 'docProps/custom.xml';
+  let xml = zip.file(path)?.asText();
+  if (!xml) {
+    xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="${CUSTOM_NS}" xmlns:vt="${VT_NS}"></Properties>`;
+    let rels = zip.file('_rels/.rels').asText();
+    if (!rels.includes('docProps/custom.xml')) {
+      rels = rels.replace('</Relationships>', `<Relationship Id="rIdDaftarCustom" Type="${REL_CUSTOM}" Target="docProps/custom.xml"/></Relationships>`);
+      zip.file('_rels/.rels', rels);
+    }
+    let ct = zip.file('[Content_Types].xml').asText();
+    if (!ct.includes('/docProps/custom.xml')) {
+      ct = ct.replace('</Types>', `<Override PartName="/docProps/custom.xml" ContentType="${CT_CUSTOM}"/></Types>`);
+      zip.file('[Content_Types].xml', ct);
+    }
+  }
+  // leeres, selbstschließendes <Properties …/> aufklappen
+  xml = xml.replace(/<Properties\b([^>]*?)\/>/, '<Properties$1></Properties>');
+  // alte Daftar-Einträge entfernen, dann neu anhängen
+  xml = xml.replace(new RegExp(`<property\\b[^>]*name="${DATA_PREFIX.replace('.', '\\.')}[^"]*"[^>]*>[\\s\\S]*?</property>`, 'g'), '');
+  let pid = Math.max(1, ...[...xml.matchAll(/pid="(\d+)"/g)].map((m) => Number(m[1])));
+  const props = [['version', '1'], ...DATA_FIELDS.map((k) => [k, invoice?.[k] ?? ''])]
+    .map(([k, v]) => { pid += 1; return `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${pid}" name="${DATA_PREFIX}${k}"><vt:lpwstr>${esc(String(v))}</vt:lpwstr></property>`; })
+    .join('');
+  xml = xml.replace('</Properties>', `${props}</Properties>`);
+  zip.file(path, xml);
+}
 
 const esc = (s) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -330,7 +366,7 @@ function sectionFor(baseSect, page, landscape) {
 // ---------------------------------------------------------------------------
 // Hauptfunktion
 // ---------------------------------------------------------------------------
-export async function buildDocx({ templateBuf, data, scopeHtml, attachments = [] }) {
+export async function buildDocx({ templateBuf, data, scopeHtml, attachments = [], invoice = null }) {
   const zip = fillTemplateZip(templateBuf, data);
   let xml = zip.file('word/document.xml').asText();
 
@@ -363,6 +399,10 @@ export async function buildDocx({ templateBuf, data, scopeHtml, attachments = []
     const parsed = new DOMParser().parseFromString(`<div>${scopeHtml || ''}</div>`, 'text/html').body.firstElementChild;
     let body = blocks(parsed, ctx);
     if (!body && inCell) body = '<w:p/>';
+    // Unsichtbare Textmarke um den Leistungsbereich – für einen späteren exakten Import
+    if (!xml.includes(`w:name="${MARKER}"`)) {
+      body = `<w:bookmarkStart w:id="90901" w:name="${MARKER}"/>${body}<w:bookmarkEnd w:id="90901"/>`;
+    }
     xml = before + body + xml.slice(pEnd);
     if (!zip.__numFonts) zip.__numFonts = ctx.base.fonts;
   }
@@ -401,6 +441,7 @@ export async function buildDocx({ templateBuf, data, scopeHtml, attachments = []
   }
 
   zip.file('word/document.xml', xml);
+  addCustomProperties(zip, invoice);
   return zip.generate({
     type: 'blob',
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
