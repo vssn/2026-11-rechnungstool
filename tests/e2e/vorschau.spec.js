@@ -47,6 +47,34 @@ test.describe('Vorschau', () => {
     await expect(preview(page).locator('.rt-page-label').first()).toHaveText(/Seite 1 von \d+/);
   });
 
+  test('Wechsel der Abrechnung: Vorschau blendet kurz aus und zeigt dann die neue Rechnung', async ({ page }) => {
+    await seed(page, {
+      invoices: [sample.invoice, { ...sample.invoice, id: 'i2', nummer: '2026-002', scopeHtml: '<p>Zweite Rechnung</p>' }],
+    });
+    await open(page);
+    await expect(preview(page)).toContainText('Beratung und Konzeption');
+    // Aufzeichnen, ob die Vorschau beim Wechsel ausgeblendet wird
+    await page.evaluate(() => {
+      window.__faded = false;
+      new MutationObserver(() => {
+        if (document.querySelector('#preview').classList.contains('switching')) window.__faded = true;
+      }).observe(document.querySelector('#preview'), { attributes: true, attributeFilter: ['class'] });
+    });
+    await page.locator('#invoice-list li', { hasText: '2026-002' }).click();
+    await expect(preview(page)).toContainText('Zweite Rechnung');
+    await expect(preview(page)).not.toContainText('Beratung und Konzeption');
+    expect(await page.evaluate(() => window.__faded)).toBe(true);
+    await expect(preview(page)).not.toHaveClass(/switching/);
+
+    // Tippen in derselben Abrechnung blendet nicht aus
+    await page.evaluate(() => { window.__faded = false; });
+    await page.keyboard.press('Escape'); // von der Abrechnung zurück zur Übersicht
+    await page.locator('.tile[data-open="contractor"]').click();
+    await page.locator('#form-contractor [name="name"]').fill('Neuer Name');
+    await expect(preview(page)).toContainText('Neuer Name');
+    expect(await page.evaluate(() => window.__faded)).toBe(false);
+  });
+
   test('Vorschau lässt sich über das Auge-Icon aus- und einblenden', async ({ page }) => {
     await seed(page);
     await open(page);

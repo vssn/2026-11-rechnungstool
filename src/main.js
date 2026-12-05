@@ -4,6 +4,7 @@ import * as files from './files.js';
 import { createEditor } from './editor.js';
 import { getDefaultTemplate, renderPages, renderAttachmentPreviews, buildPdf } from './render.js';
 import { heroIllustration, introStep1, introStep2, privacyArt } from './illustration.js';
+import { createPreviewMarker } from './preview-marks.js';
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -1447,15 +1448,29 @@ const previewEl = $('#preview');
 const statusEl = $('#preview-status');
 let previewToken = 0;
 
+// Welche Abrechnung die Vorschau zuletzt gezeigt hat – bei einem Wechsel wird kurz aus- und wieder eingeblendet.
+let previewShownInvoice = null;
+const PREVIEW_FADE_MS = 170;
+// Geänderte Stellen 10 Sekunden lang markieren (nur innerhalb derselben Abrechnung und Vorlage)
+const previewMarker = createPreviewMarker();
+
 async function renderPreview() {
   const token = ++previewToken;
   if (!isPreviewVisible()) return;
   if (!currentInvoice()) {
+    previewEl.classList.remove('switching');
     previewEl.innerHTML = '<div class="preview-empty">Wähle oder erstelle eine Abrechnung, um die Vorschau zu sehen.</div>';
     previewEl.style.zoom = '';
     statusEl.textContent = '';
+    previewShownInvoice = null;
     return;
   }
+  const invoiceId = state.invoiceId;
+  const switching = previewShownInvoice !== null && previewShownInvoice !== invoiceId && !reducedMotion();
+  // Ausblenden läuft parallel zum Rendern; eingeblendet wird erst, wenn beides fertig ist
+  const fadedOut = switching
+    ? (previewEl.classList.add('switching'), new Promise((r) => { setTimeout(r, PREVIEW_FADE_MS); }))
+    : null;
   statusEl.textContent = 'aktualisiere …';
   try {
     const buf = await getTemplate();
@@ -1481,11 +1496,20 @@ async function renderPreview() {
       sheet.append(page, label);
       return sheet;
     });
+    if (fadedOut) await fadedOut;
+    if (token !== previewToken) return;
     const scroller = previewEl.parentElement;
-    const scrollTop = scroller.scrollTop;
+    // Andere Abrechnung: oben beginnen; gleiche Abrechnung (Tippen): Scrollposition halten
+    const scrollTop = switching ? 0 : scroller.scrollTop;
+    const oldPages = switching ? [] : [...previewEl.querySelectorAll('.rt-page:not(.rt-attach-page)')];
+    const drawRemoved = previewMarker.apply(oldPages, pages, `${invoiceId}|${state.templateOverride?.name || 'standard'}`);
     previewEl.replaceChildren(styleHost, ...sheets);
     fitPreview();
+    drawRemoved();
     scroller.scrollTop = scrollTop;
+    previewShownInvoice = invoiceId;
+    // immer wieder einblenden – auch wenn ein abgebrochener Wechsel die Klasse hinterlassen hat
+    requestAnimationFrame(() => previewEl.classList.remove('switching'));
     const parts = [`${total} ${total === 1 ? 'Seite' : 'Seiten'}`];
     if (state.templateOverride) parts.push(`Vorlage: ${state.templateOverride.name}`);
     statusEl.textContent = parts.join(' · ');
@@ -1494,6 +1518,7 @@ async function renderPreview() {
   } catch (e) {
     if (token !== previewToken) return;
     console.error(e);
+    previewEl.classList.remove('switching');
     previewEl.innerHTML = '<div class="preview-empty error"></div>';
     previewEl.firstChild.textContent = e.message;
     statusEl.textContent = 'Fehler';
