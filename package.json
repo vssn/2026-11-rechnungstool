@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "template": "node scripts/create-template.mjs"
+    "template": "node scripts/create-template.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:edge": "PW_CHANNEL=msedge playwright test",
+    "test:e2e:chrome": "PW_CHANNEL=chrome playwright test",
+    "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.1",
@@ -23,6 +27,7 @@
     "pizzip": "^3.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "docx": "^9.16.2",
     "vite": "^8.4.0"
   }

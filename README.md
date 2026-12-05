@@ -34,6 +34,47 @@ npm run dev
 npm run build
 ```
 
+## Browsertests
+
+Die Basisfunktionen sind mit [Playwright](https://playwright.dev) abgesichert (`tests/e2e/`). Die Tests bauen die App, starten `vite preview` auf Port 4180 und laufen jeweils in einem frischen, leeren Browserprofil.
+
+| Datei | Prüft |
+|---|---|
+| `start.spec.js` | Titelseite, Startauswahl, Einführung, Datenspeicherort-Dialog |
+| `stammdaten.spec.js` | Auftragnehmer und Projekt anlegen/speichern/löschen, ungespeicherte Änderungen |
+| `abrechnung.spec.js` | Abrechnung anlegen, Navigation, Beträge, Editor mit Tabelle, Duplizieren, Löschen |
+| `vorschau.spec.js` | A4-Vorschau, optionale Zeilen, Seitenumbruch, Vorschau ein-/ausblenden |
+| `export.spec.js` | PDF- und Word-Download (Inhalt, Textmarke, Abrechnungsdaten) |
+| `anlagen.spec.js` | Anlagen hinzufügen/entfernen, A4-Einbettung im PDF, Speicherung über Neuladen |
+| `import.spec.js` | Word-Import (fremde Datei mit Layout-Tabelle, Daftar-Rückimport) |
+| `backup.spec.js` | Backup exportieren/importieren, alle Daten löschen |
+
+Mit installiertem Microsoft Edge oder Google Chrome (kein Browser-Download nötig):
+
+```bash
+npm run test:e2e:edge
+```
+
+```bash
+npm run test:e2e:chrome
+```
+
+Mit dem Playwright-eigenen Chromium (einmalig installieren):
+
+```bash
+npx playwright install chromium
+```
+
+```bash
+npm run test:e2e
+```
+
+Bericht des letzten Laufs (mit Screenshots und Traces fehlgeschlagener Tests):
+
+```bash
+npm run test:e2e:report
+```
+
 ## Deployment auf Netlify
 
 Repository mit Netlify verbinden – `netlify.toml` ist bereits konfiguriert (Build: `npm run build`, Publish: `dist`).
