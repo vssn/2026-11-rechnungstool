@@ -743,3 +743,66 @@ dialog.import .dlg { max-height: calc(100vh - 32px); overflow-y: auto; }
 
 /* Eingeklappte, seitlich verschobene Vorschau erzeugt keinen horizontalen Scrollbalken */
 .layout { overflow-x: clip; }
+
+/* =========================================================================
+   Titelseite: Titel mit Info-Tooltip, Karte mit Bereichen und vollflächigem Button
+   ========================================================================= */
+.splash-titlebar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; animation: rt-reveal .7s .1s ease both; }
+.splash-titlebar h1 { margin: 0; animation: none; }
+.info-tip { position: relative; display: inline-flex; }
+.info-btn {
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: rgba(255, 255, 255, .7); color: #7a72a8; box-shadow: 0 1px 3px rgba(80, 60, 140, .15); transition: background .15s, color .15s;
+}
+.info-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.info-btn:hover, .info-tip.open .info-btn { background: #fff; color: var(--accent); }
+.info-btn:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 2px; }
+.tooltip {
+  position: absolute; top: calc(100% + 10px); left: 50%; z-index: 5; width: max-content; max-width: 260px;
+  transform: translate(-50%, -4px); padding: 8px 12px; border-radius: 10px;
+  background: #3f3a6b; color: #fff; font-size: 13px; line-height: 1.4; text-align: center; box-shadow: 0 8px 22px rgba(40, 30, 80, .25);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, transform .15s, visibility 0s .15s;
+}
+.tooltip::before {
+  content: ""; position: absolute; top: -6px; left: 50%; width: 12px; height: 12px; background: #3f3a6b;
+  transform: translateX(-50%) rotate(45deg); border-radius: 2px;
+}
+.tooltip span { font-size: 16px; margin-right: 2px; }
+.info-tip:not(.dismissed):hover .tooltip, .info-tip:not(.dismissed) .info-btn:focus-visible + .tooltip, .info-tip.open .tooltip {
+  opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .15s, transform .15s, visibility 0s;
+}
+
+.splash-card {
+  width: 100%; max-width: 480px; margin-top: 6px; overflow: hidden; text-align: left;
+  background: rgba(255, 255, 255, .88); border: 1px solid var(--lavender-strong); border-radius: 18px;
+  box-shadow: 0 14px 34px rgba(80, 60, 140, .14); animation: rt-reveal .7s .2s ease both;
+}
+.splash-section { display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; }
+.splash-section + .splash-section { border-top: 1px solid var(--line); }
+.splash-section p { margin: 0; line-height: 1.5; }
+.splash-section .splash-tagline { color: #4b4670; font-size: 15px; max-width: none; animation: none; }
+.splash-privacy { background: var(--mint); }
+.splash-privacy p { color: #3f6c58; font-size: 13.5px; }
+.splash-privacy .btn.link { padding: 0; font-size: 13.5px; color: #2f7a5a; font-weight: 600; }
+.splash-sec-icon {
+  flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  background: var(--lavender); color: #6f66a6;
+}
+.splash-privacy .splash-sec-icon { background: #fff; color: #3f7d62; }
+.splash-sec-icon svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.splash-cta {
+  display: block; width: 100%; padding: 16px 20px; border: 0; cursor: pointer;
+  background: var(--accent); color: #fff; font: inherit; font-size: 17px; font-weight: 600; letter-spacing: .01em;
+  transition: filter .15s, background .15s;
+}
+.splash-cta:hover { filter: brightness(1.08); }
+.splash-cta:focus-visible { outline: 3px solid #b9b4f5; outline-offset: -5px; }
+.splash-cta::after { content: " →"; transition: margin .15s; }
+.splash-cta:hover::after { margin-left: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .splash-titlebar, .splash-card { animation: none; }
+  .tooltip, .info-tip .tooltip { transition: none; }
+}
+/* Tooltip liegt über der Karte (beide bilden durch die Einblend-Animation eigene Ebenen) */
+.splash-titlebar { position: relative; z-index: 3; }
+.splash-card { position: relative; z-index: 1; }

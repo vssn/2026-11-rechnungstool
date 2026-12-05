@@ -1821,6 +1821,23 @@ function closeSplash() {
   if (isPreviewVisible()) fitPreview();
 }
 $('#btn-start').addEventListener('click', closeSplash);
+
+// Bedeutung von „Daftar“: Tooltip am Info-Icon (Hover/Fokus, per Klick/Tipp umschaltbar)
+const infoWrap = $('#splash-info-wrap');
+const infoBtn = $('#splash-info');
+const setInfo = (open) => {
+  infoWrap.classList.toggle('open', open);
+  infoWrap.classList.toggle('dismissed', !open);
+  infoBtn.setAttribute('aria-expanded', String(open));
+};
+infoBtn.addEventListener('click', (e) => { e.stopPropagation(); setInfo(!infoWrap.classList.contains('open')); });
+// Esc blendet den Tooltip immer aus – auch wenn die Maus noch darüber steht oder der Button fokussiert ist
+infoBtn.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); setInfo(false); } });
+infoWrap.addEventListener('mouseleave', () => { if (!infoWrap.classList.contains('open')) infoWrap.classList.remove('dismissed'); });
+infoBtn.addEventListener('blur', () => { if (!infoWrap.classList.contains('open')) infoWrap.classList.remove('dismissed'); });
+splash.addEventListener('click', (e) => { if (!infoWrap.contains(e.target)) setInfo(false); });
+// „Mehr erfahren“ öffnet den Dialog zum Datenspeicherort über der Titelseite
+$('#splash-privacy-more').addEventListener('click', () => $('#btn-privacy').click());
 $('#btn-start').focus();
 
 // ---------------------------------------------------------------------------

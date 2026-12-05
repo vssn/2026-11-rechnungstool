@@ -22,6 +22,24 @@ test.describe('Start', () => {
     await expect(page.locator('.tile[data-invoice-id="i1"]')).toContainText('2026-001');
   });
 
+  test('Titelseite: Info-Icon zeigt die Bedeutung von „Daftar“, „Mehr erfahren“ öffnet den Datenspeicherort', async ({ page }) => {
+    await page.goto('/');
+    const tooltip = page.locator('#splash-name');
+    await expect(tooltip).toBeHidden();
+    await page.locator('#splash-info').click();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText('Rechnungsbuch');
+    await expect(page.locator('#splash-info')).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('#splash-info').press('Escape');
+    await expect(tooltip).toBeHidden();
+
+    await page.locator('#splash-privacy-more').click();
+    await expect(page.locator('#dlg-privacy')).toBeVisible();
+    await page.locator('#privacy-close').click();
+    await expect(page.locator('#dlg-privacy')).toBeHidden();
+    await expect(page.locator('#splash')).toBeVisible();
+  });
+
   test('Einführung: zwei Schritte, am Ende wird das erste Projekt angelegt', async ({ page }) => {
     await open(page);
     await page.locator('#btn-intro').click();

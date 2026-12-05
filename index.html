@@ -12,11 +12,24 @@
   <div class="splash" id="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title">
     <div class="splash-inner">
       <div class="splash-art" id="splash-art"></div>
-      <h1 id="splash-title">Daftar</h1>
-      <p class="splash-name"><span lang="fa" dir="rtl">دفتر</span> · persisch-arabisch für „Rechnungsbuch“</p>
-      <p class="splash-tagline">Aus deiner Word-Vorlage wird mit wenigen Klicks eine fertige Rechnung als PDF – direkt im Browser, ohne Server.</p>
-      <button type="button" class="btn primary large" id="btn-start">Jetzt starten</button>
-      <p class="splash-note">🔒 Alle Daten bleiben ausschließlich in diesem Browser.</p>
+      <div class="splash-titlebar">
+        <h1 id="splash-title">Daftar</h1>
+        <span class="info-tip" id="splash-info-wrap">
+          <button type="button" class="info-btn" id="splash-info" aria-label="Was bedeutet Daftar?" aria-describedby="splash-name" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg></button>
+          <span class="tooltip" id="splash-name" role="tooltip"><span lang="fa" dir="rtl">دفتر</span> · persisch-arabisch für „Rechnungsbuch“</span>
+        </span>
+      </div>
+      <div class="splash-card">
+        <div class="splash-section">
+          <span class="splash-sec-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/></svg></span>
+          <p class="splash-tagline">Aus deiner Word-Vorlage wird mit wenigen Klicks eine fertige Rechnung als PDF – direkt im Browser, ohne Server.</p>
+        </div>
+        <div class="splash-section splash-privacy">
+          <span class="splash-sec-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+          <p>Alle Daten bleiben ausschließlich in diesem Browser. <button type="button" class="btn link" id="splash-privacy-more">Mehr erfahren</button></p>
+        </div>
+        <button type="button" class="splash-cta" id="btn-start">Jetzt starten</button>
+      </div>
     </div>
   </div>
 
