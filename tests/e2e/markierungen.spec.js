@@ -19,24 +19,39 @@ test.describe('Markierung geänderter Stellen in der Vorschau', () => {
     await openPanel(page, 'invoice-scope');
   });
 
-  test('geänderter Text wird grün markiert, Unverändertes nicht', async ({ page }) => {
+  test('nur die geänderten Wörter werden markiert, nicht der ganze Absatz', async ({ page }) => {
     await editor(page).locator('p', { hasText: 'Beratung und Konzeption' }).click();
     await page.keyboard.press('End');
-    await page.keyboard.type(' vor Ort');
-    const changed = firstPage(page).locator('.rt-changed');
-    await expect(changed.filter({ hasText: 'Beratung und Konzeption vor Ort' })).toHaveCount(1);
+    await page.keyboard.type(' vor');
+    await page.waitForTimeout(700); // Vorschau zwischendurch aktualisieren lassen
+    await page.keyboard.type(' Ort');
+    const marks = firstPage(page).locator('mark.rt-mark-chars');
+    await expect(marks).toHaveCount(1);
+    await expect(marks.first()).toHaveText('vor Ort'); // auch das zuerst Getippte bleibt markiert
     await expect(firstPage(page).locator('tr.rt-changed')).toHaveCount(0);
     // Markierung blendet über 10 Sekunden aus
-    const anim = await changed.first().evaluate((el) => getComputedStyle(el, '::after').animationDuration);
-    expect(anim).toBe('10s');
+    expect(await marks.first().evaluate((el) => getComputedStyle(el).animationDuration)).toBe('10s');
+  });
+
+  test('gelöschtes Wort erscheint als rote Einfügemarke', async ({ page }) => {
+    const p = editor(page).locator('p', { hasText: 'Beratung und Konzeption' });
+    await p.click();
+    await page.keyboard.press('End');
+    for (let i = 0; i < ' Konzeption'.length; i++) await page.keyboard.press('Backspace');
+    await expect(firstPage(page)).not.toContainText('Konzeption');
+    const caret = firstPage(page).locator('.rt-del-caret');
+    await expect(caret).toHaveCount(1);
+    await expect(caret).toHaveAttribute('title', 'Entfernt: Konzeption');
+    await expect(firstPage(page).locator('mark.rt-mark-chars')).toHaveCount(0);
   });
 
   test('hinzugefügte Tabellenzeile wird grün markiert', async ({ page }) => {
     await editor(page).locator('td', { hasText: 'Umsetzung' }).click();
     await page.locator('#editor-toolbar button[title="Zeile darunter einfügen"]').click();
+    await editor(page).locator('tr').last().locator('td').first().click(); // in die neue Zeile
     await page.keyboard.type('05.11.');
     await expect(firstPage(page).locator('tr.rt-changed')).toHaveCount(1);
-    await expect(firstPage(page).locator('tr.rt-changed')).toContainText('05.11.');
+    await expect(firstPage(page).locator('tr.rt-changed mark.rt-mark-chars')).toHaveText('05.11.');
   });
 
   test('neue Tabelle anlegen und ausfüllen: keine „entfernt“-Linie', async ({ page }) => {
@@ -67,13 +82,14 @@ test.describe('Markierung geänderter Stellen in der Vorschau', () => {
 
   test('Felder außerhalb des Editors (z. B. Netto) werden ebenfalls markiert', async ({ page }) => {
     await invoiceField(page, 'netto').fill('500');
-    await expect(firstPage(page).locator('.rt-changed', { hasText: '500,00 €' }).first()).toBeVisible();
+    await expect(firstPage(page).locator('mark.rt-mark-chars', { hasText: '500,00' }).first()).toBeVisible();
+    await expect(firstPage(page).locator('mark.rt-mark-chars', { hasText: '€' })).toHaveCount(0); // nur die Zahl
   });
 
   test('beim Wechsel zu einer anderen Abrechnung gibt es keine Markierungen', async ({ page }) => {
     await page.locator('#invoice-list li', { hasText: '2026-002' }).click();
     await expect(firstPage(page)).toContainText('2026-002');
-    await expect(preview(page).locator('.rt-changed')).toHaveCount(0);
+    await expect(preview(page).locator('.rt-changed, mark.rt-mark-chars, .rt-del-caret')).toHaveCount(0);
     await expect(preview(page).locator('.rt-removed-mark')).toHaveCount(0);
   });
 });
