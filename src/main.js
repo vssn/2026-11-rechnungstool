@@ -224,7 +224,7 @@ const INVOICE_PANELS = ['invoice-meta', 'invoice-scope', 'invoice-attachments', 
 const INVOICE_VIEWS = ['invoice', ...INVOICE_PANELS];
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function loadForms({ animate = false, view } = {}) {
+function loadForms({ animate = false, view, history: mode = 'replace' } = {}) {
   fillForm(forms.contractor, state.contractor);
   setDirty('contractor', false);
 
@@ -253,7 +253,7 @@ function loadForms({ animate = false, view } = {}) {
   renderSidebar();
   updateSummaries();
   updatePreviewVisibility();
-  showView(state.view, { animate });
+  showView(state.view, { animate, history: mode });
 }
 
 /** Startauswahl anzeigen, solange es noch keine Abrechnung gibt. */
@@ -298,9 +298,34 @@ function revealView(view = $(`.view[data-view="${state.view}"]`)) {
 const lastOpened = {};
 const parentOf = (name) => $(`.view[data-view="${name}"]`)?.dataset.parent || 'hub';
 
-function showView(name, { dir = 'forward', animate = true } = {}) {
+// ---------------------------------------------------------------------------
+// Browser-History: jede Ansicht (mit Projekt + Abrechnung) ist ein Eintrag,
+// damit „Zurück“ im Browser bzw. die Zurück-Geste in der App bleibt.
+// ---------------------------------------------------------------------------
+const nav = { idx: 0, entries: [] };
+const navEntry = () => ({ daftar: 1, view: state.view, projectId: state.projectId, invoiceId: state.invoiceId, idx: nav.idx });
+const sameEntry = (a, b) => !!a && !!b && a.view === b.view && a.projectId === b.projectId && a.invoiceId === b.invoiceId;
+
+/** Aktuellen Zustand in die History schreiben: 'push' = neuer Eintrag, 'replace' = aktuellen aktualisieren. */
+function recordHistory(mode) {
+  if (mode === 'none') return;
+  if (mode === 'push' && !sameEntry(nav.entries[nav.idx], navEntry()) && nav.entries.length) {
+    nav.idx += 1;
+    nav.entries.length = nav.idx; // „Vorwärts“-Einträge verfallen
+    const e = navEntry();
+    nav.entries[nav.idx] = e;
+    history.pushState(e, '');
+  } else {
+    const e = navEntry();
+    nav.entries[nav.idx] = e;
+    history.replaceState(e, '');
+  }
+}
+
+function showView(name, { dir = 'forward', animate = true, history: mode = 'replace' } = {}) {
   const target = $(`.view[data-view="${name}"]`) || $('.view[data-view="hub"]');
   state.view = target.dataset.view;
+  recordHistory(mode);
   $$('.view').forEach((v) => { v.hidden = v !== target; });
   $('.forms').scrollTop = 0;
   if (state.view === 'hub') updateSummaries();
@@ -315,7 +340,7 @@ function showView(name, { dir = 'forward', animate = true } = {}) {
 
 function openView(name) {
   lastOpened[parentOf(name)] = name;
-  showView(name);
+  showView(name, { history: 'push' });
   const heading = $(`.view[data-view="${name}"] .panel-titles h2`);
   if (heading) {
     heading.tabIndex = -1;
@@ -326,8 +351,19 @@ function openView(name) {
 /** Eine Ebene zurück: Panel → Abrechnung → Übersicht. */
 function goBack() {
   const parent = parentOf(state.view);
-  const from = state.view;
-  showView(parent, { dir: 'back' });
+  // Ist der vorige History-Eintrag genau die Elternansicht, gehen wir dorthin zurück,
+  // damit App-Zurück und Browser-Zurück dieselbe Spur verwenden.
+  const prev = nav.entries[nav.idx - 1];
+  if (prev && sameEntry(prev, { ...navEntry(), view: parent })) {
+    history.back();
+    return;
+  }
+  backTo(parent, state.view, 'replace');
+}
+
+/** Elternansicht zeigen und die Kachel fokussieren, aus der man kam. */
+function backTo(parent, from, mode) {
+  showView(parent, { dir: 'back', history: mode });
   const tile = parent === 'hub' && from === 'invoice'
     ? $(`.tile[data-invoice-id="${state.invoiceId}"]`)
     : $(`.view[data-view="${parent}"] .tile[data-open="${lastOpened[parent] || from}"]`);
@@ -337,7 +373,8 @@ function goBack() {
 /** Abrechnung auswählen und öffnen. Aus einem Abrechnungs-Panel heraus bleibt man im gleichen Panel. */
 function openInvoice(id) {
   const stayInPanel = INVOICE_PANELS.includes(state.view);
-  if (!selectInvoice(id)) return;
+  // Aus der Übersicht heraus wird nur die Abrechnungsansicht ein neuer Eintrag
+  if (!selectInvoice(id, state.view === 'hub' ? 'replace' : 'push')) return;
   if (!stayInPanel && state.view !== 'invoice') openView('invoice');
 }
 
@@ -353,6 +390,37 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('animationend', (e) => {
   if (e.target.classList?.contains('view')) e.target.classList.remove('enter-forward', 'enter-back');
+});
+
+let ignorePop = false;
+window.addEventListener('popstate', (e) => {
+  const to = e.state;
+  if (ignorePop) { ignorePop = false; return; }
+  if (!to?.daftar) return;
+  const delta = nav.idx - to.idx; // > 0: zurück
+  const from = state.view;
+  // Offene Dialoge und Menüs schließen
+  $$('dialog[open]').forEach((d) => d.close());
+  if (!invoiceMenu.hidden) closeInvoiceMenu();
+
+  const switchProject = to.projectId !== state.projectId && state.projects.some((p) => p.id === to.projectId);
+  const switchInvoice = to.invoiceId !== state.invoiceId && state.invoices.some((i) => i.id === to.invoiceId);
+  if ((switchProject || switchInvoice) && !confirmDiscard(switchProject ? ['project', 'invoice'] : ['invoice'])) {
+    ignorePop = true;
+    history.go(delta); // Schritt rückgängig machen, wir bleiben, wo wir waren
+    return;
+  }
+  nav.idx = to.idx;
+  if (switchProject || switchInvoice) {
+    if (switchProject) state.projectId = to.projectId;
+    if (switchInvoice) state.invoiceId = to.invoiceId;
+    persistUi();
+    loadForms({ animate: true, view: to.view, history: 'replace' });
+  } else if (delta > 0 && to.view === parentOf(from)) {
+    backTo(to.view, from, 'replace');
+  } else {
+    showView(to.view, { dir: delta > 0 ? 'back' : 'forward', history: 'replace' });
+  }
 });
 
 // Esc in einer Unteransicht führt zurück zur Übersicht
@@ -501,15 +569,15 @@ function selectProject(id) {
   state.projectId = id;
   state.invoiceId = projectInvoices(id)[0]?.id ?? null;
   persistUi();
-  loadForms({ animate: true, view: 'hub' });
+  loadForms({ animate: true, view: 'hub', history: 'push' });
 }
 
-function selectInvoice(id) {
+function selectInvoice(id, mode = 'push') {
   if (id === state.invoiceId) return true;
   if (!confirmDiscard(['invoice'])) return false;
   state.invoiceId = id;
   persistUi();
-  loadForms({ animate: true });
+  loadForms({ animate: true, history: mode });
   return true;
 }
 
@@ -597,7 +665,7 @@ function createProject() {
   state.invoiceId = null;
   persistUi();
   lastOpened.hub = 'project';
-  loadForms({ animate: true, view: 'project' });
+  loadForms({ animate: true, view: 'project', history: 'push' });
   forms.project.elements.name.select();
 }
 $('#btn-new-project').addEventListener('click', createProject);
@@ -656,7 +724,7 @@ function newInvoice(base = null) {
   state.invoiceId = inv.id;
   persistUi();
   lastOpened.invoice = 'invoice-meta';
-  loadForms({ animate: true, view: base ? 'invoice' : 'invoice-meta' });
+  loadForms({ animate: true, view: base ? 'invoice' : 'invoice-meta', history: 'push' });
 }
 
 $('#btn-new-invoice').addEventListener('click', () => newInvoice());
