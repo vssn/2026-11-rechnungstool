@@ -220,7 +220,7 @@ function renderSidebar() {
 // ---------------------------------------------------------------------------
 // Auswahl & Formulare befüllen
 // ---------------------------------------------------------------------------
-const INVOICE_PANELS = ['invoice-meta', 'invoice-scope', 'invoice-attachments'];
+const INVOICE_PANELS = ['invoice-meta', 'invoice-scope', 'invoice-attachments', 'invoice-finish'];
 const INVOICE_VIEWS = ['invoice', ...INVOICE_PANELS];
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -304,6 +304,7 @@ function showView(name, { dir = 'forward', animate = true } = {}) {
   $$('.view').forEach((v) => { v.hidden = v !== target; });
   $('.forms').scrollTop = 0;
   if (state.view === 'hub') updateSummaries();
+  if (state.view === 'invoice-finish') prepareFinishPanel();
   if (animate && !reducedMotion()) {
     target.classList.remove('enter-forward', 'enter-back');
     void target.offsetWidth;
@@ -463,6 +464,7 @@ function updateSummaries() {
     ? [atts.length ? `${atts.length} ${atts.length === 1 ? 'Anlage' : 'Anlagen'}` : 'Keine Anlage verfügbar', ...atts.slice(0, 2).map((x) => x.label || x.file.name),
       missingCount ? `${missingCount} ${missingCount === 1 ? 'Anlage fehlt' : 'Anlagen fehlen'} – bitte erneut hinzufügen` : '']
     : ['Keine Anlagen', 'z. B. Arbeitsnachweis hinzufügen'], missingCount > 0);
+  updateFinishSummary();
 }
 
 // ---------------------------------------------------------------------------
@@ -1553,6 +1555,8 @@ const DOWNLOADS = {
 };
 
 /** Abrechnung als PDF oder Word (.docx) herunterladen – jeweils inkl. Anlagen. */
+const documentFileName = (data, ext) => `Rechnung_${safeName(data.rechnungsnummer) || 'ohne-Nummer'}${data.ag_name ? `_${safeName(data.ag_name)}` : ''}.${ext}`;
+
 async function downloadDocument(kind = 'pdf') {
   const cfg = DOWNLOADS[kind];
   if (!currentInvoice()) { toast('Bitte zuerst eine Abrechnung auswählen.', 'error'); return; }
@@ -1572,7 +1576,7 @@ async function downloadDocument(kind = 'pdf') {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Rechnung_${safeName(data.rechnungsnummer) || 'ohne-Nummer'}${data.ag_name ? `_${safeName(data.ag_name)}` : ''}.${cfg.ext}`;
+    a.download = documentFileName(data, cfg.ext);
     document.body.append(a);
     a.click();
     a.remove();
@@ -1590,6 +1594,154 @@ const downloadPdf = () => downloadDocument('pdf');
 const downloadDocx = () => downloadDocument('docx');
 $$('.js-pdf').forEach((b) => b.addEventListener('click', downloadPdf));
 $$('.js-docx').forEach((b) => b.addEventListener('click', downloadDocx));
+
+// ---------------------------------------------------------------------------
+// Rechnung fertigstellen: Vollständigkeit prüfen, dann Dateien laden
+// ---------------------------------------------------------------------------
+const filled = (v) => v != null && String(v).trim() !== '';
+
+/** Pflichtangaben einer Rechnung – nur „ausgefüllt?“, keine inhaltliche Prüfung. */
+function invoiceChecks() {
+  const c = readForm(forms.contractor);
+  const ag = readForm(forms.project).ag || {};
+  const i = readForm(forms.invoice);
+  const address = (o) => filled(o.strasse) && filled(o.plz) && filled(o.ort);
+  const dirty = Object.values(state.dirty).some(Boolean);
+  return [
+    { group: 'Auftragnehmer', view: 'contractor', items: [
+      { label: 'Name / Firma', ok: filled(c.name) },
+      { label: 'Anschrift (Straße, PLZ, Ort)', ok: address(c) },
+      { label: 'Steuernummer oder USt-IdNr.', ok: filled(c.steuernummer) || filled(c.ustid) },
+      { label: 'Bankverbindung (IBAN)', ok: filled(c.iban) },
+    ] },
+    { group: 'Auftraggeber', view: 'project', items: [
+      { label: 'Name / Firma', ok: filled(ag.name) },
+      { label: 'Anschrift (Straße, PLZ, Ort)', ok: address(ag) },
+    ] },
+    { group: 'Rechnungsdaten', view: 'invoice-meta', items: [
+      { label: 'Rechnungsnummer', ok: filled(i.nummer) },
+      { label: 'Rechnungsdatum', ok: filled(i.datum) },
+      { label: 'Leistungszeitraum bzw. Leistungsdatum', ok: filled(i.von) || filled(i.bis) },
+    ] },
+    { group: 'Leistungen & Beträge', view: 'invoice-scope', items: [
+      { label: 'Leistungsumfang', ok: !!editor.getHTML() },
+      { label: 'Nettobetrag', ok: toNum(i.netto) > 0 },
+      { label: 'USt.-Satz', ok: filled(i.ustSatz) },
+      ...(filled(i.ustSatz) && toNum(i.ustSatz) === 0
+        ? [{ label: 'Hinweis zur Steuerbefreiung (z. B. § 19 UStG)', ok: filled(i.hinweis) }] : []),
+      { label: 'Zahlungsziel', ok: filled(i.zahlungsziel) },
+    ] },
+    { group: 'Anlagen', view: 'invoice-attachments', items: [
+      { label: 'Anhang (z. B. Arbeitsnachweis)', ok: usableAttachments().length > 0 },
+    ] },
+    { group: 'Speichern', view: null, items: [
+      { label: 'Alle Änderungen gespeichert', ok: !dirty, save: true },
+    ] },
+  ];
+}
+const missingChecks = (groups) => groups.flatMap((g) => g.items.filter((it) => !it.ok));
+const checkedInvoices = new Set(); // in dieser Sitzung geprüfte Abrechnungen
+
+const ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9"/></svg>';
+
+function renderInvoiceCheck() {
+  const groups = invoiceChecks();
+  const missing = missingChecks(groups);
+  const box = $('#check-groups');
+  box.replaceChildren(...groups.map((g) => {
+    const sec = document.createElement('section');
+    sec.className = 'check-group';
+    sec.innerHTML = '<h3></h3><ul></ul>';
+    sec.querySelector('h3').textContent = g.group;
+    const ul = sec.querySelector('ul');
+    for (const it of g.items) {
+      const li = document.createElement('li');
+      li.className = it.ok ? 'ok' : 'missing';
+      li.innerHTML = `<span class="check-mark" aria-hidden="true">${it.ok ? ICON_OK : '?'}</span><span class="check-label"></span>`;
+      li.querySelector('.check-label').textContent = it.label;
+      li.setAttribute('aria-label', `${it.label}: ${it.ok ? 'ausgefüllt' : 'fehlt'}`);
+      if (!it.ok) {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'btn small ghost check-fix';
+        if (it.save) {
+          go.textContent = 'Jetzt speichern';
+          go.addEventListener('click', () => {
+            Object.keys(state.dirty).filter((k) => state.dirty[k]).forEach((k) => saveGroup(k, { quiet: true }));
+            toast('Alle Änderungen gespeichert');
+            renderInvoiceCheck();
+          });
+        } else {
+          go.textContent = 'Ergänzen ›';
+          go.addEventListener('click', () => openView(g.view));
+        }
+        li.append(go);
+      }
+      ul.append(li);
+    }
+    return sec;
+  }));
+  const sum = $('#finish-summary');
+  sum.className = `finish-summary ${missing.length ? 'has-missing' : 'all-ok'}`;
+  sum.innerHTML = missing.length
+    ? '<span class="sum-icon" aria-hidden="true">?</span><span><strong></strong><br>Du kannst die Rechnungsdateien trotzdem jederzeit laden.</span>'
+    : `<span class="sum-icon" aria-hidden="true">${ICON_OK}</span><span><strong>Alle notwendigen Angaben sind ausgefüllt.</strong><br>Die Rechnung ist bereit zum Abrufen.</span>`;
+  if (missing.length) {
+    sum.querySelector('strong').textContent = `${missing.length} ${missing.length === 1 ? 'Angabe fehlt' : 'Angaben fehlen'} oder ${missing.length === 1 ? 'ist' : 'sind'} unvollständig.`;
+  }
+  $('#finish-result').hidden = false;
+  checkedInvoices.add(state.invoiceId);
+  updateFinishSummary();
+  return missing.length;
+}
+
+function updateFinishSummary() {
+  if (!currentInvoice()) return;
+  if (!checkedInvoices.has(state.invoiceId)) {
+    setSummary('invoice-finish', ['Noch nicht geprüft', 'Angaben prüfen und Rechnung als PDF oder Word laden']);
+    return;
+  }
+  const n = missingChecks(invoiceChecks()).length;
+  setSummary('invoice-finish', n
+    ? [`${n} ${n === 1 ? 'Hinweis' : 'Hinweise'}`, 'Fehlende Angaben ergänzen oder trotzdem laden']
+    : ['Alles ausgefüllt', 'Bereit zum Abrufen als PDF oder Word'], n > 0);
+}
+
+/** Beim Öffnen des Panels: bereits geprüfte Abrechnung gleich aktualisieren, sonst Ausgangszustand. */
+function prepareFinishPanel() {
+  if (checkedInvoices.has(state.invoiceId)) renderInvoiceCheck();
+  else $('#finish-result').hidden = true;
+}
+
+$('#btn-check-invoice').addEventListener('click', () => {
+  renderInvoiceCheck();
+  $('#finish-result').scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+});
+$('#btn-recheck').addEventListener('click', () => { renderInvoiceCheck(); toast('Erneut geprüft'); });
+
+const dlDialog = $('#dlg-downloads');
+$('#btn-open-downloads').addEventListener('click', () => {
+  const missing = renderInvoiceCheck();
+  const data = buildData();
+  $('#dl-sub').textContent = [`Abrechnung ${data.rechnungsnummer || '(ohne Nummer)'}`, data.ag_name].filter(Boolean).join(' · ');
+  const warn = $('#dl-warn');
+  warn.hidden = !missing;
+  warn.textContent = missing
+    ? `Hinweis: ${missing} ${missing === 1 ? 'Angabe fehlt' : 'Angaben fehlen'} noch (siehe Prüfung). Du kannst die Dateien trotzdem laden.`
+    : '';
+  $$('[data-dl-name]', dlDialog).forEach((el) => { el.textContent = documentFileName(data, el.dataset.dlName); });
+  dlDialog.showModal();
+});
+$$('[data-download]', dlDialog).forEach((btn) => btn.addEventListener('click', async () => {
+  if (btn.classList.contains('loading')) return;
+  btn.classList.add('loading');
+  btn.setAttribute('aria-busy', 'true');
+  try { await downloadDocument(btn.dataset.download); } finally {
+    btn.classList.remove('loading');
+    btn.removeAttribute('aria-busy');
+  }
+}));
+$('#dl-close').addEventListener('click', () => dlDialog.close());
 
 // ---------------------------------------------------------------------------
 // Dialog: Vorlage & Backup

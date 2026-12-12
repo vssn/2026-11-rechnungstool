@@ -201,10 +201,6 @@
               <button type="button" class="btn ghost" id="btn-duplicate-invoice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg><span>Duplizieren</span></button>
               <button type="button" class="btn ghost danger" id="btn-delete-invoice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg><span>Löschen</span></button>
             </span>
-            <span class="tb-group tb-downloads">
-              <button type="button" class="btn ghost js-docx" title="Als bearbeitbare Word-Datei inkl. Anlagen herunterladen"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 12l1.2 5 1.3-3.5 1.3 3.5 1.2-5"/></svg><span>Word (.docx)</span></button>
-              <button type="button" class="btn primary js-pdf"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 19h14"/></svg><span>PDF herunterladen</span></button>
-            </span>
           </div>
         </header>
         <div class="panel-body">
@@ -230,6 +226,14 @@
               <span class="tile-main">
                 <span class="tile-title">Anlagen</span>
                 <span class="tile-summary" data-summary="invoice-attachments"></span>
+              </span>
+              <span class="tile-chev" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="tile tile-finish" data-open="invoice-finish">
+              <span class="tile-icon" aria-hidden="true"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/></svg></span>
+              <span class="tile-main">
+                <span class="tile-title">Rechnung fertigstellen und abrufen</span>
+                <span class="tile-summary" data-summary="invoice-finish"></span>
               </span>
               <span class="tile-chev" aria-hidden="true">›</span>
             </button>
@@ -321,6 +325,31 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             <span><strong>Anlage hinzufügen</strong><small>PDF oder Bild – auch per Drag &amp; Drop</small></span>
           </button>
+        </div>
+      </section>
+      <!-- ===================== Panel: Rechnung fertigstellen ===================== -->
+      <section class="view panel panel-invoice panel-finish" data-view="invoice-finish" data-parent="invoice" hidden aria-labelledby="pt-finish">
+        <header class="panel-head">
+          <button type="button" class="btn ghost back" data-back>‹ Abrechnung</button>
+          <div class="panel-titles">
+            <h2 id="pt-finish">Rechnung fertigstellen und abrufen</h2>
+            <p class="panel-sub" data-inv-sub></p>
+          </div>
+        </header>
+        <div class="panel-body finish-body">
+          <div class="finish-intro">
+            <p>Prüfe vor dem Abrufen, ob alle für eine Rechnung notwendigen Angaben ausgefüllt sind.</p>
+            <p class="finish-note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg><span>Es wird nur geprüft, <strong>ob</strong> die Felder ausgefüllt sind. Eine inhaltliche Prüfung – etwa ob Beträge, Adressen oder Steuerangaben stimmen – findet nicht statt.</span></p>
+            <button type="button" class="btn primary finish-check" id="btn-check-invoice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Dokument prüfen</span></button>
+          </div>
+          <div class="finish-result" id="finish-result" hidden>
+            <div class="finish-summary" id="finish-summary" role="status"></div>
+            <div class="check-groups" id="check-groups"></div>
+            <div class="finish-actions">
+              <button type="button" class="btn ghost" id="btn-recheck"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Erneut prüfen</span></button>
+              <button type="button" class="btn primary" id="btn-open-downloads"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5"/><path d="M5 19h14"/></svg><span>Rechnungsdateien laden</span></button>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -466,6 +495,26 @@
           <button type="button" class="btn primary" id="privacy-next">Weiter</button>
         </span>
       </div>
+    </div>
+  </dialog>
+
+  <!-- ============ Dialog: Rechnungsdateien laden ============ -->
+  <dialog id="dlg-downloads" class="downloads" aria-labelledby="dl-title">
+    <div class="dlg">
+      <h2 id="dl-title">Rechnungsdateien laden</h2>
+      <p class="dl-sub" id="dl-sub"></p>
+      <p class="dl-warn" id="dl-warn" hidden></p>
+      <div class="dl-options">
+        <button type="button" class="dl-option dl-pdf" data-download="pdf">
+          <span class="dl-icon"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M12 11v6m-3-3 3 3 3-3"/></svg></span>
+          <span class="dl-text"><strong>PDF herunterladen</strong><small>Zum Versenden – die fertige Rechnung inkl. eingebetteter Anlagen</small><code data-dl-name="pdf"></code></span>
+        </button>
+        <button type="button" class="dl-option dl-docx" data-download="docx">
+          <span class="dl-icon"><svg class="" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 12l1.2 5 1.3-3.5 1.3 3.5 1.2-5"/></svg></span>
+          <span class="dl-text"><strong>Word (.docx) herunterladen</strong><small>Zum Nachbearbeiten in Word – Anlagen als Bilder</small><code data-dl-name="docx"></code></span>
+        </button>
+      </div>
+      <div class="dlg-actions"><button type="button" class="btn ghost" id="dl-close">Schließen</button></div>
     </div>
   </dialog>
 
