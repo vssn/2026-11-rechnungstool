@@ -91,6 +91,28 @@ export async function download(page, trigger) {
   return { name: dl.suggestedFilename(), bytes: fs.readFileSync(file) };
 }
 
+/**
+ * Rechnungsdatei über den regulären Weg laden: zurück zur Abrechnung →
+ * „Rechnung fertigstellen und abrufen“ → „Rechnungsdateien laden“ → PDF/Word.
+ */
+export async function downloadInvoice(page, kind = 'pdf', id = 'i1') {
+  const finish = view(page, 'invoice-finish');
+  if (!(await finish.isVisible())) {
+    for (let n = 0; n < 3 && !(await view(page, 'invoice').isVisible()) && !(await view(page, 'hub').isVisible()); n++) {
+      await page.locator('.view:not([hidden]) [data-back]').first().click();
+    }
+    if (await view(page, 'hub').isVisible()) await openInvoice(page, id);
+    await openPanel(page, 'invoice-finish');
+  }
+  await page.locator('#btn-check-invoice').click();
+  await page.locator('#btn-open-downloads').click();
+  const dlg = page.locator('#dlg-downloads');
+  await expect(dlg).toBeVisible();
+  const file = await download(page, () => dlg.locator(`[data-download="${kind}"]`).click());
+  await dlg.locator('#dl-close').click();
+  return file;
+}
+
 /** Kleines PNG (8×8 Pixel, flieder) als Testbild. */
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4Me0ZVsQwtCQAoJCRAc+EF/sAAAAASUVORK5CYII=',

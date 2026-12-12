@@ -4,12 +4,13 @@ import PizZip from 'pizzip';
 import { seed, open, view, openInvoice, openPanel, download, sample, PNG } from './helpers.js';
 
 test.describe('Rechnung fertigstellen und abrufen', () => {
-  test('Abrechnungsansicht hat keine Download-Buttons mehr, dafür die neue Kachel', async ({ page }) => {
+  test('Abrechnung und Vorschau haben keine Download-Buttons mehr, dafür die neue Kachel', async ({ page }) => {
     await seed(page);
     await open(page);
     await openInvoice(page);
     const inv = view(page, 'invoice');
     await expect(inv.locator('.js-pdf, .js-docx')).toHaveCount(0);
+    await expect(page.locator('#preview-pane .js-pdf, #preview-pane .js-docx')).toHaveCount(0);
     const tile = inv.locator('.tile[data-open="invoice-finish"]');
     await expect(tile).toContainText('Rechnung fertigstellen und abrufen');
     await expect(tile).toContainText('Noch nicht geprüft');

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import PizZip from 'pizzip';
-import { seed, open, openInvoice, openPanel, editor, invoiceField, download, view, TEMPLATE, sample } from './helpers.js';
+import { seed, open, openInvoice, openPanel, editor, invoiceField, download, view, TEMPLATE, sample, downloadInvoice } from './helpers.js';
 
 /** Fremde Rechnung: Inhalt in einer Layout-Tabelle, darin eine 3×3-Leistungstabelle. */
 function foreignDocx(file) {
@@ -47,11 +47,12 @@ test.describe('Word-Import', () => {
   test('Daftar-Word-Datei: exakter Rückimport inklusive Rechnungsdaten', async ({ page }, testInfo) => {
     await seed(page);
     await open(page);
-    const { bytes } = await download(page, () => page.locator('#preview-pane .js-docx').click());
+    const { bytes } = await downloadInvoice(page, 'docx');
     const file = testInfo.outputPath('daftar.docx');
     fs.writeFileSync(file, bytes);
 
-    await openInvoice(page);
+    // nach dem Download steht man im Fertigstellen-Panel → eine Ebene zurück zur Abrechnung
+    await view(page, 'invoice-finish').locator('[data-back]').click();
     await openPanel(page, 'invoice-scope');
     await invoiceField(page, 'netto').fill('1');
     await page.locator('#btn-scope-import').click();

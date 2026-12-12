@@ -1592,8 +1592,6 @@ async function downloadDocument(kind = 'pdf') {
 }
 const downloadPdf = () => downloadDocument('pdf');
 const downloadDocx = () => downloadDocument('docx');
-$$('.js-pdf').forEach((b) => b.addEventListener('click', downloadPdf));
-$$('.js-docx').forEach((b) => b.addEventListener('click', downloadDocx));
 
 // ---------------------------------------------------------------------------
 // Rechnung fertigstellen: Vollständigkeit prüfen, dann Dateien laden

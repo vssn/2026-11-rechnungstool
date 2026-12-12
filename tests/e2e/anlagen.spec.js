@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
-import { seed, open, reload, openInvoice, openPanel, preview, download, PNG } from './helpers.js';
+import { seed, open, reload, openInvoice, openPanel, preview, download, PNG, downloadInvoice } from './helpers.js';
 
 test.describe('Anlagen', () => {
   test('Bild hinzufügen: Bezeichnung, Vorschau, PDF-Seite und Speicherung über Neuladen', async ({ page }) => {
@@ -26,7 +26,7 @@ test.describe('Anlagen', () => {
     await expect(preview(page)).toContainText('Anlage 1: Stundenzettel Oktober');
 
     // PDF enthält die eingebettete Anlage als zweite Seite
-    const { bytes } = await download(page, () => page.locator('#btn-pdf').click());
+    const { bytes } = await downloadInvoice(page, 'pdf');
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(2);
 
     // Anlage ist in IndexedDB gespeichert und nach Neuladen wieder da
